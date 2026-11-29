@@ -44,13 +44,20 @@ def kill_group(pid: int, sig: int):
         pass
 
 
-def run_one(name: str, seed: int, out_dir: Path | str, launch_args: list[str] = (), env: dict | None = None) -> dict:
+def run_one(name: str, seed: int, out_dir: Path | str, launch_args: list[str] = (), env: dict | None = None,
+            bags_dir: str | None = None) -> dict:
     path = Path(out_dir) / name / f"{seed}.json"
     if path.exists():
         return json.loads(path.read_text())
     path.parent.mkdir(parents=True, exist_ok=True)
+    record_args = ["record:=false"]
+    if bags_dir:
+        bag_dir = Path(bags_dir).resolve() / f"{name}-{seed}"
+        bag_dir.mkdir(parents=True, exist_ok=True)
+        # images and point clouds are left out: the controller only needs what comes after fusion
+        record_args = ["record:=true", f"bag_dir:={bag_dir}", "bag_exclude:=camera/image|lidar/points"]
     cmd = ["ros2", "launch", "aeb_bringup", "aeb.launch.py", f"scenario:={name}", f"seed:={seed}",
-           f"summary_path:={path}", "record:=false", *launch_args]
+           f"summary_path:={path}", *record_args, *launch_args]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                             env={**os.environ, **(env or {})})
     try:
@@ -67,14 +74,14 @@ def run_one(name: str, seed: int, out_dir: Path | str, launch_args: list[str] = 
 
 
 def run_all(scenarios: list[str], runs: int, out_dir: Path | str, seed0: int = 0, retries: int = 1,
-            launch_args: list[str] = (), env: dict | None = None) -> list[dict]:
+            launch_args: list[str] = (), env: dict | None = None, bags_dir: str | None = None) -> list[dict]:
     results = []
     for name in scenarios:
         for seed in range(seed0, seed0 + runs):
             if not carla_up():
                 sys.exit(f"CARLA stopped answering before {name} seed {seed}; rerun the same command to resume")
             for _ in range(retries + 1):
-                result = run_one(name, seed, out_dir, launch_args, env)
+                result = run_one(name, seed, out_dir, launch_args, env, bags_dir)
                 if result["result"] != "ERROR":
                     break
             print(f"{name:<12} seed {seed:>3}: {result['result']:<11} min gap {result.get('min_gap_m', float('nan')):7.2f} m", flush=True)
@@ -89,12 +96,13 @@ def main():
     parser.add_argument("--out", default="regression_runs")
     parser.add_argument("--seed0", type=int, default=0)
     parser.add_argument("--report", default="docs/regression_report.md")
+    parser.add_argument("--bags", help="also record a small rosbag of every run under this folder")
     args = parser.parse_args()
     if not carla_up():
         sys.exit("no CARLA server on localhost:2000")
     preload_town()
 
-    runs = run_all(args.scenarios, args.runs, args.out, args.seed0)
+    runs = run_all(args.scenarios, args.runs, args.out, args.seed0, bags_dir=args.bags)
     summary = summarize(runs)
     violations = check_expectations(summary, load_expectations())
     report = markdown_report(summary, violations)

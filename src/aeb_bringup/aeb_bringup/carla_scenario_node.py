@@ -18,8 +18,10 @@ from vision_msgs.msg import Detection3DArray
 from .scenario_cfg import jitter_cfg
 
 DT_S = 0.05
+PHYSICS_SUBSTEPS = 16  # at carla's default 10 ms sub-step physx locks braked wheels below about 20 km/h
 MAX_START_MISALIGN_M = 0.3
 MAX_DRIFT_M = 0.5
+MAX_TARGET_ROLL_DEG = 10.0
 ZERO = carla.Vector3D(0.0, 0.0, 0.0)
 NO_TARGET_GAP_M = 999.0
 STATE_COLORS = {"IDLE": (0, 200, 0), "WARNING": (255, 200, 0), "PARTIAL_BRAKE": (255, 120, 0),
@@ -103,6 +105,8 @@ def spawn_target(world: carla.World, ego: carla.Actor, wp_ego: carla.Waypoint, c
         cmd_gap_m, cmd_lat_m = cmd_gap_m + cfg["gap_m"] - gap_m, cmd_lat_m + lateral_m - lat_m
     if abs(gap_m - cfg["gap_m"]) > MAX_START_MISALIGN_M or abs(lat_m - lateral_m) > MAX_START_MISALIGN_M:
         raise RuntimeError(f"bad start geometry: gap {gap_m:.2f} m, lateral offset {lat_m:.2f} m")
+    if world.get_map().get_waypoint(tgt.get_location(), project_to_road=False) is None:  # a car on the shoulder tips over
+        raise RuntimeError(f"target is not on a driving lane at lateral offset {lat_m:.2f} m")
     hold_velocity(tgt, ego.get_transform().get_forward_vector(), cfg["target_kmh"] / 3.6)
     return tgt
 
@@ -185,6 +189,8 @@ class ScenarioNode(Node):
         self.pub_pcl = self.create_publisher(PointCloud2, "/ego/lidar/points", qos)
         self.pub_odom = self.create_publisher(Odometry, "/ego/odom", qos)
         self.pub_gap = self.create_publisher(Float32, "/ground_truth/gap", 10)
+        self.pub_tgt_speed = self.create_publisher(Float32, "/ground_truth/target_speed", 10)
+        self.pub_applied = self.create_publisher(Float32, "/ground_truth/applied_brake", 10)
         self.pub_lat = self.create_publisher(Float32, "/ground_truth/lateral_offset", 10)
         self.pub_col = self.create_publisher(Float32, "/ground_truth/collision", 10)
         self.pub_res = self.create_publisher(String, "/scenario/result", 10)
@@ -255,6 +261,23 @@ class ScenarioNode(Node):
         self.pub_lat.publish(Float32(data=lat_m))
 
 
+def sync_settings(world: carla.World) -> carla.WorldSettings:
+    settings = world.get_settings()
+    settings.synchronous_mode, settings.fixed_delta_seconds = True, DT_S
+    settings.substepping, settings.max_substeps = True, PHYSICS_SUBSTEPS
+    settings.max_substep_delta_time = DT_S / PHYSICS_SUBSTEPS
+    return settings
+
+
+def spin_until(node: Node, deadline_s: float):
+    # one spin_once handles one callback, so a single call per tick leaves brake commands queued for several ticks
+    if time.monotonic() >= deadline_s:  # running behind, so drain the queue without waiting
+        for _ in range(20):
+            rclpy.spin_once(node, timeout_sec=0.0)
+    while (left_s := deadline_s - time.monotonic()) > 0.0:
+        rclpy.spin_once(node, timeout_sec=left_s)
+
+
 def run(node: ScenarioNode):
     cfg = node.cfg
     if node.get_parameter("wait_for_pipeline").value:
@@ -267,9 +290,7 @@ def run(node: ScenarioNode):
         world = client.load_world(town)
 
     original_settings = world.get_settings()
-    settings = world.get_settings()
-    settings.synchronous_mode, settings.fixed_delta_seconds = True, DT_S
-    world.apply_settings(settings)
+    world.apply_settings(sync_settings(world))
 
     actors: list[carla.Actor] = []
     try:
@@ -280,6 +301,7 @@ def run(node: ScenarioNode):
         actors.append(ego)
         tgt = spawn_target(world, ego, wp_ego, cfg, actors)
         ref_dir, ref_origin = ego.get_transform().get_forward_vector(), ego.get_location()
+        tgt_origin = tgt.get_location() if tgt is not None else None
         hold_velocity(ego, ref_dir, cfg["ego_kmh"] / 3.6)
 
         cam = attach_sensor(world, "sensor.camera.rgb",
@@ -297,12 +319,16 @@ def run(node: ScenarioNode):
         duration_s = cfg.get("duration_s", node.get_parameter("timeout_s").value)
         t_s, hold_s, min_gap_m, max_brake, collided, braking_began = 0.0, 0.0, float("inf"), 0.0, False, False
         first_brake, impact_kmh, prev_speed_kmh, max_drift_m = None, 0.0, 0.0, 0.0
+        target_drift_m, target_roll_deg = 0.0, 0.0
         tick_wall_s = time.monotonic()
         while rclpy.ok() and t_s < duration_s and not collided:
-            rclpy.spin_once(node, timeout_sec=0.0)
+            # pace to wall clock so the controller's node-clock ttc matches sim time
+            spin_until(node, tick_wall_s + DT_S)
+            tick_wall_s = time.monotonic()
             braking_began = braking_began or node.brake > 0.0
+            applied_brake = float(node.brake) if braking_began else 0.0
             if braking_began:  # after a release the car coasts, re-imposing the scripted speed would undo the braking
-                ego.apply_control(carla.VehicleControl(brake=float(node.brake)))
+                ego.apply_control(carla.VehicleControl(brake=applied_brake))
                 ego.set_target_angular_velocity(ZERO)  # the ego has no steering and braking alone has yawed it
             else:
                 hold_velocity(ego, ref_dir, cfg["ego_kmh"] / 3.6)
@@ -312,9 +338,6 @@ def run(node: ScenarioNode):
             elif tgt is not None:
                 hold_velocity(tgt, ref_dir, target_speed_mps(cfg, t_s))
 
-            # pace to wall clock so the controller's node-clock ttc matches sim time
-            time.sleep(max(0.0, DT_S - (time.monotonic() - tick_wall_s)))
-            tick_wall_s = time.monotonic()
             world.tick()
             t_s += DT_S
 
@@ -323,9 +346,15 @@ def run(node: ScenarioNode):
             max_brake = max(max_brake, node.brake)
             speed_kmh = ego.get_velocity().length() * 3.6
             max_drift_m = max(max_drift_m, path_drift_m(ego.get_location(), ref_origin, ref_dir))
+            if tgt is not None:
+                target_drift_m = max(target_drift_m, path_drift_m(tgt.get_location(), tgt_origin, ref_dir))
+                target_roll_deg = max(target_roll_deg, abs(tgt.get_transform().rotation.roll))
             if node.brake > 0.0 and first_brake is None:
                 first_brake = (gap_m, speed_kmh)
             node.publish_frame(cam_q.get(timeout=2), lidar_q.get(timeout=2), ego, gap_m, lat_m)
+            node.pub_applied.publish(Float32(data=applied_brake))
+            if tgt is not None:
+                node.pub_tgt_speed.publish(Float32(data=float(tgt.get_velocity().length())))
             if node.get_parameter("spectator").value:
                 draw_view(world, ego, node, gap_m)
             while not col_q.empty():
@@ -344,13 +373,15 @@ def run(node: ScenarioNode):
                     break
 
         # overlapping the target without a collision event means the geometry is wrong, not that the AEB worked
-        if max_drift_m > MAX_DRIFT_M:  # the ego left its line, so the run no longer tests what it says it tests
+        # a car off its line or tipped over no longer tests what the scene says it tests
+        if max(max_drift_m, target_drift_m) > MAX_DRIFT_M or target_roll_deg > MAX_TARGET_ROLL_DEG:
             result = "INVALID"
         elif cfg.get("false_positive"):
             result = "FALSE_BRAKE" if max_brake > 0.0 else "COLLISION" if collided else "PASS"
         else:
             result = "COLLISION" if collided else "INVALID" if min_gap_m < -0.3 else "PASS"
-        node.get_logger().info(f"{node.name}: {result} (t={t_s:.1f}s, min gap {min_gap_m:.2f} m, drift {max_drift_m:.2f} m)")
+        node.get_logger().info(f"{node.name}: {result} (t={t_s:.1f}s, min gap {min_gap_m:.2f} m, drift {max_drift_m:.2f} m, "
+                               f"target drift {target_drift_m:.2f} m, roll {target_roll_deg:.1f} deg)")
         node.pub_res.publish(String(data=f"{node.name}:{result}:min_gap={min_gap_m:.2f}"))
         summary_path = node.get_parameter("summary_path").value
         for _ in range(10):  # one callback per spin, so drain the queue to pick up the probe's last message
@@ -358,7 +389,8 @@ def run(node: ScenarioNode):
         if summary_path:
             with open(summary_path, "w") as f:
                 json.dump(dict(scenario=node.name, seed=node.get_parameter("seed").value, result=result, min_gap_m=min_gap_m,
-                               max_brake=max_brake, max_drift_m=max_drift_m, frames_sent=node.frames_sent, **node.probe_stats, duration_s=t_s, impact_kmh=impact_kmh if collided else 0.0,
+                               max_brake=max_brake, max_drift_m=max_drift_m, target_drift_m=target_drift_m,
+                               target_roll_deg=target_roll_deg, frames_sent=node.frames_sent, **node.probe_stats, duration_s=t_s, impact_kmh=impact_kmh if collided else 0.0,
                                first_brake_gap_m=first_brake[0] if first_brake else None,
                                first_brake_kmh=first_brake[1] if first_brake else None,
                                **{k: cfg[k] for k in ("ego_kmh", "target_kmh", "gap_m", "lateral_offset_m", "target_model", "brake_after_s", "false_positive") if k in cfg}), f)

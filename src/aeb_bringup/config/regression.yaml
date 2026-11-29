@@ -1,12 +1,14 @@
 # what each scenario must do over repeated, slightly varied runs
-CCRs_20: {min_pass_rate: 0.9}
-CCRs_30: {min_pass_rate: 0.9}
-CCRs_40: {min_pass_rate: 0.9}
-CCRs_50: {min_pass_rate: 0.9}
-CCRm_50_20: {min_pass_rate: 0.9}
-CCRb_50_d2: {min_pass_rate: 0.9}
+# max_first_brake_* catch braking before there is a threat. each limit is 0.5 s of closing above the earliest point
+# at which the controller would first brake with perfect measurements (scripts/ideal_brake.py)
+CCRs_20: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.1}
+CCRs_30: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.4}
+CCRs_40: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.8}
+CCRs_50: {min_pass_rate: 0.9, max_first_brake_ttc_s: 3.2}
+CCRm_50_20: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.5}
+CCRb_50_d2: {min_pass_rate: 0.9, max_first_brake_gap_m: 31}
 # known limit: the AEB cannot avoid this one, so it must only keep the impact well below the 50 km/h approach speed
-CCRb_50_d6: {expect: mitigate, max_median_impact_kmh: 32, max_p95_impact_kmh: 40}
+CCRb_50_d6: {expect: mitigate, max_median_impact_kmh: 27, max_p95_impact_kmh: 31}
 # no real threat, so any brake command is a failure
 FP_none: {min_pass_rate: 1.0}
 FP_adjacent: {min_pass_rate: 1.0}

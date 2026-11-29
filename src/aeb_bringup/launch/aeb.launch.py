@@ -17,7 +17,7 @@ from lifecycle_msgs.msg import Transition
 BAG_TOPICS = ["/ego/camera/image", "/ego/camera/camera_info", "/ego/lidar/points", "/ego/odom",
               "/aeb/detections_2d", "/aeb/objects_3d", "/aeb/brake_cmd", "/aeb/state", "/aeb/ttc",
               "/aeb/required_decel",
-              "/ground_truth/gap", "/ground_truth/lateral_offset", "/ground_truth/collision", "/scenario/result"]
+              "/ground_truth/gap", "/ground_truth/target_speed", "/ground_truth/applied_brake", "/ground_truth/lateral_offset", "/ground_truth/collision", "/scenario/result"]
 
 
 def generate_launch_description():
@@ -49,13 +49,16 @@ def generate_launch_description():
     probe = Node(package="aeb_bringup", executable="latency_probe_node", parameters=[qos], output="screen")
     bag = ExecuteProcess(
         cmd=["ros2", "bag", "record", "-s", "mcap", "-o",
-             ["bags/", scenario, f"_{stamp}"], *BAG_TOPICS],
+             [LaunchConfiguration("bag_dir"), "/", scenario, f"_{stamp}"], "--regex", "^(" + "|".join(BAG_TOPICS) + ")$",
+             "--exclude-regex", LaunchConfiguration("bag_exclude")],
         condition=IfCondition(LaunchConfiguration("record")), output="screen")
     stop_all = RegisterEventHandler(OnProcessExit(target_action=scenario_node, on_exit=[Shutdown()]))
 
     return LaunchDescription([
         DeclareLaunchArgument("scenario", default_value="CCRs_50"),
         DeclareLaunchArgument("record", default_value="false"),
+        DeclareLaunchArgument("bag_dir", default_value="bags"),
+        DeclareLaunchArgument("bag_exclude", default_value="^$"),
         DeclareLaunchArgument("spectator", default_value="false"),
         DeclareLaunchArgument("end_pause_s", default_value="0.0"),
         DeclareLaunchArgument("seed", default_value="-1"),

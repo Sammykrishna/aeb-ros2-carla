@@ -171,18 +171,18 @@ def regression_gaps():
         passed = [r["min_gap_m"] for r in mine if r["result"] == "PASS"]
         hit = [r for r in mine if r["result"] == "COLLISION"]
         ax.scatter(x + rng.uniform(-0.13, 0.13, len(passed)), passed, s=46, color=BLUE, zorder=3, edgecolor=SURFACE, linewidth=1)
-        if passed:
+        if len(passed) > 1:
             ax.hlines(np.mean(passed), x - 0.28, x + 0.28, color=INK_2, linewidth=1.6, zorder=2)
         ax.scatter(x + rng.uniform(-0.13, 0.13, len(hit)), [0.0] * len(hit), s=58, color=ORANGE, marker="D", zorder=3, edgecolor=SURFACE, linewidth=1)
         if hit:
             worst = max(r["impact_kmh"] for r in hit)
-            ax.text(x, -2.6, f"{len(hit)} of {len(mine)} hit\nup to {worst:.0f} km/h", ha="center", va="top", fontsize=9, color=INK)
+            ax.text(x, -0.7, f"{len(hit)} of {len(mine)} hit\nup to {worst:.0f} km/h", ha="center", va="top", fontsize=9, color=INK)
     ax.scatter([], [], s=46, color=BLUE, label="Stopped (each dot is one run)")
     ax.scatter([], [], s=58, color=ORANGE, marker="D", label="Collision")
     ax.plot([], [], color=INK_2, linewidth=1.6, label="Mean of the stopped runs")
     ax.set_xticks(range(len(names)), labels)
-    ax.set_ylim(-6.2, 15)
-    ax.set_yticks(range(0, 16, 3))
+    ax.set_ylim(-3.2, 9)
+    ax.set_yticks(range(0, 10, 3))
     ax.set_ylabel("Distance left to the target (m)")
     ax.grid(axis="x", visible=False)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), frameon=False, fontsize=9.5, ncol=3)

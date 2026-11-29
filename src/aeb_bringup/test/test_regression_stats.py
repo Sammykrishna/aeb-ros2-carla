@@ -80,6 +80,28 @@ def test_mitigation_rejects_results_other_than_pass_or_collision():
     assert "unexpected" in check_expectations(summarize(runs), MITIGATE)["CCRb_50_d6"][0]
 
 
+def moving(gap_m: float) -> dict:
+    return run("CCRm_50_20", "PASS", first_brake_gap_m=gap_m, first_brake_kmh=50.0, target_kmh=20.0)
+
+
+def test_first_brake_ttc_uses_the_speed_relative_to_the_target():
+    assert summarize([moving(25.0)])["CCRm_50_20"]["first_brake_ttc_s"]["max"] == pytest.approx(3.0)
+
+
+def test_one_early_brake_fails_a_run_that_still_stopped_clear():
+    limit = {"CCRm_50_20": {"max_first_brake_ttc_s": 2.5}}
+    assert not check_expectations(summarize([moving(15.0)] * 30), limit)
+    found = check_expectations(summarize([moving(15.0)] * 29 + [moving(26.0)]), limit)
+    assert "braked too early" in found["CCRm_50_20"][0]
+
+
+def test_braking_leads_are_limited_by_distance_and_get_no_ttc():
+    runs = [run("CCRb_50_d2", "PASS", first_brake_gap_m=36.0, first_brake_kmh=50.0, target_kmh=50.0, brake_after_s=1.0)]
+    summary = summarize(runs)
+    assert summary["CCRb_50_d2"]["first_brake_ttc_s"] is None
+    assert "gap" in check_expectations(summary, {"CCRb_50_d2": {"max_first_brake_gap_m": 31}})["CCRb_50_d2"][0]
+
+
 def test_markdown_report_lists_violations():
     runs = [run("CCRs_50", "COLLISION", impact_kmh=20.0)] * 3
     summary = summarize(runs)

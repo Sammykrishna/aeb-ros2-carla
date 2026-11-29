@@ -26,6 +26,14 @@ def _spread(values: list[float]) -> dict | None:
     return dict(mean=float(np.mean(values)), min=float(np.min(values)), max=float(np.max(values))) if values else None
 
 
+def first_brake_ttc_s(run: dict) -> float | None:
+    # needs a target that holds its speed, so braking leads are judged on distance instead
+    if run.get("first_brake_gap_m") is None or "target_kmh" not in run or "brake_after_s" in run:
+        return None
+    closing_mps = (run["first_brake_kmh"] - run["target_kmh"]) / 3.6
+    return run["first_brake_gap_m"] / closing_mps if closing_mps > 0.0 else None
+
+
 def summarize(runs: list[dict]) -> dict[str, dict]:
     summary = {}
     for name in sorted({r["scenario"] for r in runs}):
@@ -37,11 +45,13 @@ def summarize(runs: list[dict]) -> dict[str, dict]:
         finite_gaps = [r["min_gap_m"] for r in mine if "min_gap_m" in r and r["min_gap_m"] < 900 and not r.get("false_positive")]
         # an avoided collision is a 0 km/h impact, so mitigation is judged over every run and not just the hits
         impacts = [r["impact_kmh"] if r["result"] == "COLLISION" else 0.0 for r in mine if r["result"] in ("PASS", "COLLISION")]
+        ttcs_s = [ttc for r in mine if (ttc := first_brake_ttc_s(r)) is not None]
         summary[name] = dict(
             runs=len(mine), passes=passes, pass_rate=passes / len(mine), ci_low=low, ci_high=high,
             counts={res: results.count(res) for res in sorted(set(results))},
             min_gap_m=_spread(finite_gaps),
             first_brake_gap_m=_spread([r["first_brake_gap_m"] for r in mine if r.get("first_brake_gap_m") is not None]),
+            first_brake_ttc_s=_spread(ttcs_s),
             impact_kmh=_spread([r["impact_kmh"] for r in mine if r["result"] == "COLLISION"]),
             impact_median_kmh=float(np.median(impacts)) if impacts else None,
             impact_p95_kmh=float(np.percentile(impacts, 95)) if impacts else None,
@@ -64,6 +74,11 @@ def check_expectations(summary: dict[str, dict], expectations: dict[str, dict]) 
                     found.append(f"{label} impact {value:.1f} km/h above the {limit} km/h limit")
         elif s["pass_rate"] < exp.get("min_pass_rate", 0.9):
             found.append(f"pass rate {s['pass_rate']:.0%} below {exp.get('min_pass_rate', 0.9):.0%} ({s['counts']})")
+        # a run that stops clear can still have braked long before there was anything to brake for
+        for key, label, unit in (("first_brake_ttc_s", "time to collision", "s"), ("first_brake_gap_m", "gap", "m")):
+            limit = exp.get(f"max_{key}")
+            if limit is not None and s[key] and s[key]["max"] > limit:
+                found.append(f"braked too early, at a {label} of {s[key]['max']:.1f} {unit} against a {limit} {unit} limit")
         if found:
             violations[name] = found
     return violations
