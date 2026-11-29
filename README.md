@@ -8,7 +8,7 @@ Everything here runs on one laptop with an RTX 4050 and 6 GB of VRAM, Ubuntu 24.
 
 ## See it run
 
-These clips are rebuilt from the camera frames recorded in the rosbags. The green box is YOLO, "AEB sees" is the range the fusion node reports, and the coloured strip and text show what the controller is doing. "True gap" comes from the simulator and is only there to check the AEB against.
+These clips are rebuilt from the camera frames recorded in the rosbags. The green box is YOLO, "AEB sees" is the range the fusion node reports, and the coloured strip and text show what the controller is doing. "True gap" comes from the simulator and is only there to check the AEB against. The clips are older than two fixes to my test setup, and today the car ends several metres closer to a parked target than the first one shows.
 
 In the first run the ego car drives at 50 km/h towards a parked car. The AEB starts braking at about 36 m and stops 11.7 m short.
 
@@ -39,13 +39,15 @@ Safety critical commands use a reliable QoS profile and sensor streams default t
 
 ### How the controller decides
 
-The controller does not use fixed time-to-collision thresholds. Every cycle it asks how hard the car would have to brake right now to stop before the target, allowing for the response delay and a safety margin. It compares that with the most the car can actually deliver, which I measured at 4.5 m/s2 (the simulated brakes give about 0.67 + 3.83 times the brake command).
+The controller does not use fixed time-to-collision thresholds. Every cycle it asks how hard the car would have to brake right now to stop before the target, allowing for the response delay and a safety margin. It compares that with the most the car can actually deliver, which I measured at 4.5 m/s2 (the simulated brakes give about 0.67 + 3.83 times the brake command). With the [corrected physics](#the-simulator-stopped-cars-too-sharply-at-low-speed) the car gives 4.4, and I have not fed that back into the controller.
 
 Below 30 percent of that limit it stays idle. Above it, it warns. From 65 percent it brakes with a pedal level that follows the demand, and from 90 percent, sustained for 0.3 s, it brakes fully. Two things stop it from reacting to noise: a braking state has to hold for a short time before it is entered, and a hard braking lead car only counts once the estimate is confirmed. If the threat goes away for a second the brake releases, and the brake level also decays slowly as the demand falls instead of staying at its peak.
 
 ## What the results say
 
 I ran ten scenarios: seven collision scenarios in the style of Euro NCAP car-to-car rear tests, and three false-positive checks where the AEB must stay quiet. The table shows one run of each scenario at its fixed settings. The repeated runs further down are the better evidence, and they changed what I believed about two of these rows.
+
+The single runs, the clips above, the stopping distance chart and the time series further down were all recorded before I found [a delay in my own simulator loop](#my-simulator-loop-was-braking-late) and [why the simulator stopped cars almost instantly](#the-simulator-stopped-cars-too-sharply-at-low-speed). In them the brake command arrives late, and the car pulls up in less distance than it should. The next lane row was [not a valid test](#the-car-in-the-next-lane-was-not-in-a-lane) either. The thirty run results are up to date.
 
 | Scenario | What happens | Result | First brake | Stops short by |
 |---|---|---|---|---|
@@ -57,10 +59,10 @@ I ran ten scenarios: seven collision scenarios in the style of Euro NCAP car-to-
 | Braking lead car | both at 50, lead brakes at 2 m/s2 | pass | 19 m | 4.6 m |
 | Hard braking lead car | both at 50, 12 m gap, lead brakes at 6 m/s2 | **collision at 25 km/h** | 11 m | not avoided |
 | Empty road | 12 s at 50 km/h, nothing ahead | pass, no brake | none | not applicable |
-| Car in the next lane | ego drives past a parked car 3.5 m to the side | pass, no brake | none | not applicable |
+| Car in the next lane | ego drives past a parked car 3.5 m to the side | not a valid test, see below | none | not applicable |
 | Close following | lead car 15 m ahead at the same speed | pass, no brake | none | not applicable |
 
-Nine of the ten behave correctly. The false-positive checks are the part I would not skip: it is easy to build something that brakes in every test and call it safe.
+The false-positive checks are the part I would not skip: it is easy to build something that brakes in every test and call it safe.
 
 ### The detector was not the whole problem
 
@@ -88,7 +90,7 @@ The fixes were the ones described above: confirm the deceleration estimate befor
 
 ![Distance left to the target when the car stopped, before and after the controller fixes](docs/media/stop_gaps.png)
 
-The slow lead car now ends 3.2 m behind its target instead of 20.7 m, and the braking lead 4.6 m instead of 16.6 m.
+After these fixes the slow lead car ended 3.2 m behind its target instead of 20.7 m, and the braking lead 4.6 m instead of 16.6 m.
 
 Here are the two runs from the clips above as time series. On the left the brake comes on at once, then decays as the demand falls, and the final jump is the brake being held after the car has stopped. On the right the lead car starts braking at 1.0 s but the controller cannot see enough closing speed to act until about 1.6 s.
 
@@ -102,28 +104,105 @@ A single run proves very little, so I added a regression test that runs every sc
 
 | Scenario | Runs | Pass | Pass rate | 95% interval | Min gap, mean (range) | First brake, mean | Worst impact |
 |---|---|---|---|---|---|---|---|
-| CCRb_50_d2 | 30 | 30 | 100% | 89% to 100% | 9.8 m (7.9 to 12.2) | 23.2 m | none |
-| CCRb_50_d6 | 30 | 0 | 0% | 0% to 11% | -0.0 m (-0.1 to 0.0) | 9.7 m | 38 km/h |
-| CCRm_50_20 | 30 | 30 | 100% | 89% to 100% | 5.3 m (3.5 to 6.4) | 13.7 m | none |
-| CCRs_20 | 30 | 30 | 100% | 89% to 100% | 6.6 m (4.3 to 7.5) | 7.7 m | none |
-| CCRs_30 | 30 | 30 | 100% | 89% to 100% | 9.2 m (8.1 to 10.0) | 14.0 m | none |
-| CCRs_40 | 30 | 30 | 100% | 89% to 100% | 7.9 m (4.3 to 11.4) | 22.2 m | none |
-| CCRs_50 | 30 | 30 | 100% | 89% to 100% | 10.2 m (8.1 to 13.8) | 33.3 m | none |
+| CCRb_50_d2 | 30 | 30 | 100% | 89% to 100% | 3.8 m (3.6 to 4.5) | 24.1 m | none |
+| CCRb_50_d6 | 30 | 0 | 0% | 0% to 11% | -0.0 m (-0.1 to 0.0) | 10.4 m | 27 km/h |
+| CCRm_50_20 | 30 | 30 | 100% | 89% to 100% | 3.4 m (2.7 to 6.2) | 14.9 m | none |
+| CCRs_20 | 30 | 30 | 100% | 89% to 100% | 5.0 m (4.8 to 5.2) | 8.5 m | none |
+| CCRs_30 | 30 | 30 | 100% | 89% to 100% | 3.8 m (2.9 to 6.2) | 15.0 m | none |
+| CCRs_40 | 30 | 30 | 100% | 89% to 100% | 3.2 m (2.9 to 3.3) | 23.2 m | none |
+| CCRs_50 | 30 | 30 | 100% | 89% to 100% | 3.3 m (3.2 to 3.5) | 34.8 m | none |
 | FP_adjacent | 30 | 30 | 100% | 89% to 100% | none | no brake | none |
 | FP_follow | 30 | 30 | 100% | 89% to 100% | none | no brake | none |
 | FP_none | 30 | 30 | 100% | 89% to 100% | none | no brake | none |
 
-All 300 runs finished, using the final QoS defaults of reliable with a queue of 10. Switching from best effort changed almost nothing on an idle machine, which is what the middleware sweep below predicted. Every scenario met its expectation. Nine passed all thirty runs, including every false-positive check: 90 runs with no brake command on the empty road, in the next lane or while following closely. Thirty clean runs only show that the pass rate is at least about 89 percent, so a clean streak is good evidence and not a guarantee.
+All 300 runs finished and every scenario met its expectation. Nine passed all thirty runs, including every false-positive check: 90 runs with no brake command on the empty road, past a car in the next lane or while following closely. Thirty clean runs only show that the pass rate is at least about 89 percent, so a clean streak is good evidence and not a guarantee. The next lane scene was run again after I fixed it, and the other nine come from one batch.
 
-The hard braking lead is the exception, and the table shows 0 percent because the ego car hits the lead every time. Its goal is mitigation: a median impact of at most 32 km/h and a 95th percentile of at most 40 km/h. This batch meets it with a median of 28.8 and a 95th percentile of 32.4, from impacts between 21 and 38 km/h. I should be open that I changed this rule after seeing a result. The first version required every run to stay at or below 35 km/h, and seed 4 hit at 38 km/h in this batch after hitting at 32 in the earlier one. The two batches have medians of 28.7 and 28.8 km/h, so nothing got worse, and a limit on the single worst of thirty runs was failing on ordinary tail noise. The new rule is looser. In particular, it would let one very bad run in thirty slip through, even a crash at full speed, so the worst impact stays in the table where it can be seen. To check the new rule on runs it was not chosen from, I ran thirty further seeds, 30 to 59. They passed with a median of 29.5 km/h, a 95th percentile of 31.5 and a worst impact of 32.5. That batch would also have passed the old 35 km/h rule, so it supports the new limits without showing that the old ones were wrong. The first brake comes at about 10 m with the ego car still at 50 km/h, because the tracker needs a moment of range data before it can tell the lead is slowing hard. It lowers the impact speed and does not avoid the crash.
+The hard braking lead is the exception, and the ego car hits the lead in every run. Its goal is mitigation: a median impact of at most 27 km/h and a 95th percentile of at most 31 km/h, counting an avoided crash as zero. This batch has a median of 24.7 and a 95th percentile of 27.0, with impacts between 20 and 27 km/h. Thirty further seeds, 30 to 59, have a median of 23.4 and a 95th percentile of 27.5. The first brake comes at about 10 m with the ego car still at about 50 km/h, because the tracker needs a moment of range data before it can tell the lead is slowing hard.
 
-The braking lead at 2 m/s2 used to be a coin flip, and it no longer is. In the earlier ten run batch it passed 9 of 10 and stopped anywhere from 0.9 m to 12 m short. Two small things stacked up. A lead braking at 2.0 m/s2 sat exactly on my 2.0 m/s2 threshold for believing the lead was braking, and the fused range came in bursts that made the braking estimate jump. Moving the range to the nearest LiDAR return and the threshold down to 1.5 m/s2 fixed it. All thirty runs now stop clear with a gap of 8 to 12 m, and the first brake comes at 21 to 26 m. One seed in the best effort batch braked late at 16 m and stopped only 3.3 m short, which was the closest call of that batch. The same seed braked at 25 m this time, which says the late brake was timing noise in the pipeline and not a property of the seed.
+I should be open about where those limits came from, because I changed them twice after seeing results. The first version required every run to stay at or below 35 km/h, and one seed hit at 38 km/h after hitting at 32 in the batch before. The two batches had medians of 28.7 and 28.8 km/h, so nothing had got worse, and a limit on the single worst of thirty runs was failing on ordinary tail noise. I replaced it with a median of 32 and a 95th percentile of 40. After the loop fix below, those were loose enough that the old late braking still passed them, so I tightened them to 27 and 31. Both batches recorded with the old loop fail those, and the two batches above pass them without any further change. A limit on percentiles would still let one very bad run in thirty slip through, even a crash at full speed, so the worst impact stays in the table where it can be seen.
+
+The test also fails if the car brakes too early. A run that stops well clear can still have braked long before there was anything to brake for, and that used to count as a pass. For each scene with a real threat, `scripts/ideal_brake.py` works out the earliest moment the controller would brake if it had perfect measurements, and the limit sits 0.5 s of closing beyond that, written as time to collision for steady targets and as distance for the braking lead. The hard braking lead has no such limit. Run against earlier batches, the limits flag the early braking I had found by hand and pass the three good batches of 300 runs.
+
+The braking lead at 2 m/s2 used to be a coin flip. In an early ten run batch it passed 9 of 10 and stopped anywhere from 0.9 m to 12 m short. Two small things stacked up. A lead braking at 2.0 m/s2 sat exactly on my 2.0 m/s2 threshold for believing the lead was braking, and the fused range came in bursts that made the braking estimate jump. Moving the range to the nearest LiDAR return and the threshold down to 1.5 m/s2 fixed it. All thirty runs now stop clear with a gap of 3.6 to 4.5 m, and the first brake comes at 21 to 27 m.
+
+### My simulator loop was braking late
+
+The numbers in this section were measured before the physics fix in the next one. I timed every step between a lead car starting to brake and the ego car slowing down, and one step made no sense. A brake command took a median of 110 ms to get from the controller into the simulator. The cause was my own bridge node. It called `spin_once` once per 50 ms tick and then slept, but `spin_once` handles a single callback, so brake commands sat in a queue behind other messages for several ticks. The loop now keeps spinning until the next tick is due. In recorded runs the command took 65 to 280 ms to reach the car with the old loop and under 70 ms with the new one.
+
+| Scenario | First brake, old to new | Min gap, old to new |
+|---|---|---|
+| Stationary target, 20 km/h | 7.7 to 8.4 m | 6.6 to 7.3 m |
+| Stationary target, 30 km/h | 14.0 to 15.0 m | 9.2 to 9.5 m |
+| Stationary target, 40 km/h | 22.2 to 23.2 m | 7.9 to 6.4 m |
+| Stationary target, 50 km/h | 33.3 to 35.1 m | 10.2 to 8.9 m |
+| Slow lead car | 13.7 to 15.0 m | 5.3 to 3.4 m |
+| Braking lead, 2 m/s2 | 23.2 to 24.1 m | 9.8 to 8.7 m |
+| Braking lead, 6 m/s2 | 9.7 to 10.4 m | median impact 28.8 to 24.2 km/h |
+
+All values are means over the same thirty seeds unless marked. On average the brake now reaches the car earlier in every scenario, yet several of them stop closer, which looked wrong at first. I recorded the slow lead with both loops to find out why. With the old loop, four of five runs went into full braking for more than two seconds, because the gap kept shrinking while the command was still on its way. With the new loop none of five did. The controller stayed in partial braking and stopped about 3 m behind the lead, which is the safety margin it was designed to keep. The old, larger gap was the controller overreacting to a delay it should never have had. The braking lead at 2 m/s2 showed the same thing in one of its five recorded runs. I did not record the stationary scenarios this way, so for the two that now stop closer I am only assuming the cause is the same.
+
+This is a fix to the test setup, not a better AEB. The controller is exactly the same, and the 4.6 km/h drop in median impact comes from removing a delay that was my own bug.
 
 In the earlier best effort batch, two next-lane runs crashed the harness before they began, because a Nissan Micra settled 0.3 to 0.4 m away from where I placed it and my start geometry check rejected it. That says nothing about the AEB. The placement now corrects itself by the measured error, and both seeds then ran and passed. CARLA also segfaulted once partway through the batch, and the runner resumed cleanly after a restart.
+
+### The simulator stopped cars too sharply at low speed
+
+Some runs that avoided the hard braking lead ended with the gap at about zero, which made me suspicious. Braking a car in CARLA with nothing around it showed why. With a firm pedal it slowed normally down to about 20 km/h and then stopped almost at once, at close to 3 g. No road car does that.
+
+Others have reported this, and [what I found about their fixes](docs/prior_work.md) was mostly ways around it. The cause is in PhysX, the physics engine under CARLA 0.9. When one physics step would push the spin of a braked wheel through zero, the wheel is locked and stays locked until the brake is released. CARLA's default step of 10 ms is coarse enough for that to happen. Giving the physics 16 steps in every 50 ms tick instead of 5 removes it, and nothing about the car changes. `scripts/brake_probe.py` measures both settings.
+
+| Pedal | 45 to 25 km/h, default | 18 to 2 km/h, default | 45 to 25 km/h, fixed | 18 to 2 km/h, fixed |
+|---|---|---|---|---|
+| 0.4 | 2.0 m/s2 | 2.4 m/s2 | 2.0 m/s2 | 2.1 m/s2 |
+| 0.6 | 2.7 m/s2 | 14.4 m/s2 | 2.8 m/s2 | 2.9 m/s2 |
+| 0.8 | 3.5 m/s2 | 27.3 m/s2 | 3.6 m/s2 | 3.6 m/s2 |
+| 1.0 | 4.3 m/s2 | 27.3 m/s2 | 4.4 m/s2 | 4.4 m/s2 |
+
+At full pedal a stop from 50 km/h now takes 22.6 m instead of 19.0 m. Here is what that did to the same thirty seeds, with the controller unchanged.
+
+| Scenario | Median stopping gap, old to new |
+|---|---|
+| Stationary target, 20 km/h | 7.5 to 5.0 m |
+| Stationary target, 30 km/h | 9.7 to 3.4 m |
+| Stationary target, 40 km/h | 4.2 to 3.3 m |
+| Stationary target, 50 km/h | 8.9 to 3.3 m |
+| Slow lead car | 3.4 to 3.4 m |
+| Braking lead, 2 m/s2 | 8.7 to 3.8 m |
+
+Every collision scene still met its expectation. On the hard braking lead the old setting reported 5 avoided crashes in 60 runs and the new one reports none, while the median impact hardly moved. Those five escapes were the locked wheels. The car also delivers 4.4 m/s2 at best, less than the 5.0 m/s2 that the UN regulation for these systems requires an emergency brake to ask for, so all of this describes a weak braking car.
+
+### The car in the next lane was not in a lane
+
+The first batch with the new physics failed the next lane check, with four false brakes and one collision at full speed. The controller was not the cause. All scenes but the hard braking one start in the rightmost lane, and this one placed its parked car 3.5 m to the right, which is the shoulder. There the car did not stay put. In the two cases I watched under CARLA's default physics it ended up on its side or upside down, and with the finer physics step it tumbled further, sometimes into our lane.
+
+So every earlier pass of this scene, in this README too, never tested what it said it tested. In the failed batch the car was reported in only 32 percent of frames while it was ahead. I had checked where it was when it was placed and never looked again. It now stands in the driving lane to the left, where it stayed still and upright for 60 seeds and is reported at the right position in 92 percent of frames. The harness refuses to start if the target is not in a driving lane, and marks a run invalid if the target slides more than half a metre or tips more than 10 degrees. The other scenes have their target in the ego car's own lane, and their recordings show it never moved more than 2 cm sideways.
+
+### Reacting faster to a braking lead
+
+The tracker estimates closing speed and the lead's braking from the last 1.0 s of range data. A 0.7 s window reacts sooner to a hard braking lead, so I once ran the whole regression with it. It braked on the slow lead, which never brakes, in 4 of 30 runs, at 25 to 30 m instead of about 15 m. I rejected it. That test ran on the old physics, and the regression at the time did not even notice the early braking.
+
+My next idea was to use two windows, a short one only to catch hard braking and the long one for everything else. This is a hand made version of what estimation people call a multiple model filter, so before touching the controller I compared it on the new recordings with such a filter and with a change detector that shortens the window when the ranges stop matching the prediction. I [wrote the rules down first](docs/prior_work.md): no braking earlier than the limits, even with 10 percent of frames dropped, no braking without a threat, no later on the gentle braking lead, and among whatever survives, the earliest brake on the hard one. `scripts/tracker_screen.py` replays 300 recordings through the real controller logic. Its replay of the current tracker matches the recorded brake commands with a median difference of zero.
+
+| Tracker | Early braking replays, all frames / 10% dropped | Brake command after the lead brakes hard | Modelled impact |
+|---|---|---|---|
+| current 1.0 s window | 0 / 0 | 619 ms | 23.9 km/h |
+| 0.7 s window | 5 / 40 | 470 ms | 18.9 km/h |
+| best two window version (0.8 s) | 0 / 4 | 571 ms | 22.8 km/h |
+| best change detector | 1 / 17 | 470 ms | 18.9 km/h |
+| multiple model filter, calm settings | 0 / 6 | 270 ms | 8.2 km/h |
+| multiple model filter, eager settings | 14 / 143 | 178 ms | 0.0 km/h |
+
+The first count is out of 180 recordings with an early braking limit and the second out of 1800 replays of them with frames missing. The rows show the best or a typical setting out of 18 candidates in all.
+
+Only the current tracker passes, so I kept it. The best two window version came close, braking early only when frames were missing, but it gains about 50 ms. Every candidate that reacted much faster braked too early somewhere. The screen also caught the 0.7 s window braking early on the slow lead, which is what the simulator had shown.
+
+The multiple model filter is the interesting one, and I would not call it rejected for good. It is far faster on the hard braking lead, but on half or more of the gentle braking recordings it did not command the brake before the recorded brake changed the run. On one recording I traced, its estimate of the lead's braking fell to zero halfway through. Both it and the change detector depend on a noise level that I measured on steady following, 0.3 cm, which ignores the range jumps of up to several metres that show up at long range. A better noise model could change their results. I did not retune anything after seeing the numbers, because that would need fresh recordings to judge it fairly.
 
 ### Does the middleware matter?
 
 The reason I moved to ROS 2 was to be able to ask this. Every node now takes a QoS reliability and queue depth as parameters, and a small probe node measures how old each fused detection is when it arrives and how many arrive at all. I swept four middleware setups (Fast DDS with its default shared memory, Fast DDS forced onto UDP, Cyclone DDS and Zenoh) against four QoS profiles (best effort or reliable, with a queue of 1 or 5 and 1 or 10), ten seeds each, in two scenarios: a stationary car at 50 km/h and the lead braking at 2 m/s2. All of it is at default middleware settings with no tuning.
+
+This sweep ran before the simulator loop fix and the physics fix, so every run in it carried the extra brake delay and the sharp stop. The delivery and latency figures come from the probe in its own process and still describe the middleware. The pass counts are probably lower than they would be today, and the delay may not have been equal across configurations. I have not repeated the sweep.
 
 On an idle machine nothing separates them. All 320 runs in those two scenarios passed. The median latency from sensor stamp to fused detection was 19 to 20 ms in every configuration, the 95th percentile never passed 24 ms, and 89 to 98 percent of detections arrived. If I had stopped there, the answer would have been that it does not matter.
 
@@ -140,17 +219,17 @@ The load did the most damage by itself: only 151 of 320 runs passed, against all
 
 Pooled over the four QoS profiles, the stationary 50 km/h scenario passed 34 of 40 runs on Cyclone DDS and 35 of 40 on Zenoh, against 20 of 40 on Fast DDS with shared memory and 22 of 40 over UDP. For the braking lead the counts were 14 and 12 against 7 and 7. The 95 percent intervals for the braking lead overlap, so that scenario only hints in the same direction, and the stationary scenario is the clearer one.
 
-The uncomfortable part is that my original default, best effort with a queue of 5 on Fast DDS, was among the worst cells in the grid. It was a fine choice for sensor streams on an idle machine and a poor one on a busy machine, and I would not have found out without measuring. I have since switched the default to reliable with a queue of 10, and the thirty run regression above was repeated with it. The catch is compatibility: a sensor driver that publishes best effort can no longer connect to these nodes, and has to be set to reliable too.
+The uncomfortable part is that my original default, best effort with a queue of 5 on Fast DDS, was among the worst cells in the grid. It was a fine choice for sensor streams on an idle machine and a poor one on a busy machine, and I would not have found out without measuring. I have since switched the default to reliable with a queue of 10, and the thirty run regression above uses it. On an idle machine that change made almost no difference, as the sweep predicted. The catch is compatibility: a sensor driver that publishes best effort can no longer connect to these nodes, and has to be set to reliable too.
 
 I would not read more into these numbers than they hold. Even when 90 percent of detections arrived, only 60 percent of runs passed, so delivery is not the whole story. The simulator shares the CPU with the load, so the busy machine slows CARLA and my pacing as well as the middleware, and I did not separate those. I think large messages are the reason Fast DDS suffers, because a 1.5 MB image is split into many fragments and best effort never resends a lost one, but I have not confirmed that with packet counters. And this is ten seeds per cell on one machine with one kind of synthetic load, so a different load or a tuned middleware configuration could shift the picture.
 
 ## What is still not good
 
-The hard braking lead car still collides, at half the original speed. That one is limited by how quickly the tracker can see a lead car start to brake, so improving it needs earlier cues than range alone, such as brake lights or radar velocity.
+The hard braking lead car still collides, at about half the original speed. On thirty recorded runs, counting from the moment the lead starts braking, the closing speed shows up after about 270 ms, the estimate of the lead's braking crosses its threshold at about 370 ms and is confirmed at about 590 ms, and the brake command follows at about 620 ms. A controller handed the true speeds would command at about 190 ms. A simple physics model of the crash, which came within 1 km/h of the simulator on those runs, says a brake that reaches the car within 100 ms avoids all thirty, within 200 ms avoids 20, and after 400 ms avoids none. Relaxing the confirmation timers changed almost nothing in an earlier replay, and [other trackers](#reacting-faster-to-a-braking-lead) trade speed for early braking. Getting much further probably needs a better noise model or earlier cues than range alone, such as brake lights or radar velocity.
 
-The stationary target runs stop 7 to 12 m short. That is a deliberate trade. A car that brakes at 4.5 m/s2 needs about 21 m to stop from 50 km/h before any margin, and my offline simulation showed that braking any later collided under plausible model errors such as weaker brakes or extra delay. Real cars brake much harder, so a real system could wait longer.
+The stationary target runs stop 3 to 6 m short. Some margin is deliberate. The car needs about 23 m to stop from 50 km/h before any margin, and my offline simulation showed that braking any later collided under plausible model errors such as weaker brakes or extra delay. Real cars brake much harder, so a real system could wait longer.
 
-Other limits worth knowing. Thirty runs per scenario still leaves an interval of about 11 percentage points. It is all simulation, with one car model, one map and no weather. False positives were only tested in three situations, and I have not tried pedestrians, curves, cut-ins, shadows or oncoming traffic. My offline simulation agrees with CARLA on when braking starts but is optimistic about stopping distance, so I only used it to screen options.
+Other limits worth knowing. Thirty runs per scenario still leaves an interval of about 11 percentage points. It is all simulation, with one ego car model, one map and no weather. False positives were only tested in three situations, and I have not tried pedestrians, curves, cut-ins, shadows or oncoming traffic. I have not rechecked my offline controller simulation since the physics fix, so I only trust it to screen options.
 
 ## Things I got wrong along the way
 
@@ -224,6 +303,29 @@ python -m aeb_bringup.sweep --runs 10 --load 16 --scenarios CCRs_50 CCRb_50_d2 -
 
 It also resumes after a crash. CARLA segfaulted twice under load for me, so a restart loop around the command is worth having. A single launch accepts `qos_reliability:=reliable qos_depth:=10`, and `RMW_IMPLEMENTATION` picks the middleware as usual.
 
+The tracker screen needs a recording of every regression run, which `--bags` makes. Keep the simulator idle while it replays them.
+
+```bash
+python -m aeb_bringup.regression --runs 30 --bags bags_regression
+python scripts/tracker_screen.py bags_regression
+```
+
+The latency breakdown works from recorded bags. It reads the hard braking lead, the 2 m/s2 braking lead and the following scenario from `bags_latency/`, one folder per scenario and seed, with the run summary beside it.
+
+```bash
+for name in CCRb_50_d6 CCRb_50_d2 FP_follow; do
+  for seed in 0 1 2 3 4; do
+    dir=$PWD/bags_latency/$name-$seed
+    mkdir -p $dir
+    ros2 launch aeb_bringup aeb.launch.py scenario:=$name seed:=$seed record:=true bag_dir:=$dir \
+      "bag_exclude:=camera/image|lidar/points" summary_path:=$dir.json
+  done
+done
+python scripts/latency_analysis.py bags_latency
+```
+
+Leaving the images and point clouds out keeps these bags small. Run any scenario through `scripts/run_scenarios.sh` first, so that Town04 is already loaded.
+
 The tests need no simulator.
 
 ```bash
@@ -233,7 +335,7 @@ python -m pytest src/aeb_controller/test/test_state_machine.py src/aeb_controlle
   src/aeb_common/test/test_qos.py
 ```
 
-That is 72 tests. They cover the controller logic, the tracker, the fusion geometry, the regression statistics and the controller's lifecycle transitions through `launch_testing`. The auto-generated flake8 and pep257 stubs that `ros2 pkg create` adds enforce ROS style and are not part of this list.
+That is 75 tests. They cover the controller logic, the tracker, the fusion geometry, the regression statistics and the controller's lifecycle transitions through `launch_testing`. The auto-generated flake8 and pep257 stubs that `ros2 pkg create` adds enforce ROS style and are not part of this list.
 
 ## What is in the repository
 
@@ -243,15 +345,16 @@ src/aeb_detector/     YOLO node
 src/aeb_fusion/       fusion node and geometry.py (nearest cluster depth)
 src/aeb_controller/   lifecycle node, tracking.py, state_machine.py
 src/aeb_bringup/      launch file, scenarios.yaml, params, CARLA bridge, regression and sweep runners, statistics, latency probe, tests
-scripts/              run_scenarios.sh, analyze_bags.py, controller_sim.py, make_charts.py, make_pov_gif.py
+scripts/              run_scenarios.sh, analyze_bags.py, controller_sim.py, make_charts.py, make_pov_gif.py,
+                      latency_analysis.py, brake_probe.py, ideal_brake.py, tracker_screen.py
 benchmarks/           detector benchmark, offline fusion test, and their CSV results
-docs/                 regression and sweep reports and data, plus media/ with the charts and clips used here
+docs/                 regression and sweep reports and data, prior_work.md, and media/ with the charts and clips
 ```
 
 `controller_sim.py` is the offline controller simulation I used to screen thresholds. It uses the measured brake map and the measured estimate noise. Run it with `validate` to compare it against the last recorded CARLA results.
 
 ## What comes next
 
-The regression test runs thirty seeds per scenario and the middleware sweep has shown where the QoS settings matter, so the next jobs follow from those. First is a faster reaction to a hard braking lead car, since that is the one scenario that still collides. After that I want to widen what is tested, with pedestrians, curves, cut-ins and weather. The sweep also leaves questions open: finding out why Fast DDS best effort drops so much, trying tuned Cyclone and Fast DDS settings, and testing other kinds of stress such as a lossy network.
+Next I want to widen what is tested, with pedestrians, curves, cut-ins and weather, since three false-positive checks and one kind of threat are thin evidence. A faster reaction to a hard braking lead is still open, and the most promising lead is the multiple model filter with a noise model that handles range jumps, judged on seeds it has not seen. The sweep also leaves questions open: finding out why Fast DDS best effort drops so much, trying tuned Cyclone and Fast DDS settings, and testing other kinds of stress such as a lossy network.
 
 Licensed under Apache 2.0.
