@@ -1,15 +1,52 @@
 # what each scenario must do over repeated, slightly varied runs
 # max_first_brake_* catch braking before there is a threat. each limit is 0.5 s of closing above the earliest point
 # at which the controller would first brake with perfect measurements (scripts/ideal_brake.py)
-CCRs_20: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.1}
-CCRs_30: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.4}
-CCRs_40: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.8}
-CCRs_50: {min_pass_rate: 0.9, max_first_brake_ttc_s: 3.2}
+CCRs_20: &ccrs_20 {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.1}
+CCRs_30: &ccrs_30 {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.4}
+CCRs_40: &ccrs_40 {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.8}
+CCRs_50: &ccrs50 {min_pass_rate: 0.9, max_first_brake_ttc_s: 3.2}
 CCRm_50_20: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.5}
-CCRb_50_d2: {min_pass_rate: 0.9, max_first_brake_gap_m: 31}
+CCRb_50_d2: &ccrb_50_d2 {min_pass_rate: 0.9, max_first_brake_gap_m: 31}
 # known limit: the AEB cannot avoid this one, so it must only keep the impact well below the 50 km/h approach speed
-CCRb_50_d6: {expect: mitigate, max_median_impact_kmh: 27, max_p95_impact_kmh: 31}
+CCRb_50_d6: &ccrb_50_d6 {expect: mitigate, max_median_impact_kmh: 27, max_p95_impact_kmh: 31}
 # no real threat, so any brake command is a failure
 FP_none: {min_pass_rate: 1.0}
 FP_adjacent: {min_pass_rate: 1.0}
 FP_follow: {min_pass_rate: 1.0}
+# the wider coverage scenes, with marks written down in docs/coverage_plan.md before the first run.
+# pedestrian and curve marks are the largest impact speeds un r152 allows (paragraphs 5.2.2.4 and 5.2.1.4)
+PED_cross_20: {max_impact_kmh: 0}
+PED_cross_30: &ped30 {max_impact_kmh: 0}
+PED_cross_40: {max_impact_kmh: 25}
+PED_cross_60: {max_impact_kmh: 45}
+FP_ped_side: {min_pass_rate: 1.0}
+FP_between_cars: {min_pass_rate: 1.0}
+CUTIN_far: {min_pass_rate: 0.9}
+CUTIN_near: {min_pass_rate: 0.9}
+FP_cutin_faster: {min_pass_rate: 1.0}
+CURVE_stop_40: {max_impact_kmh: 0}
+CURVE_stop_50: {max_impact_kmh: 25}
+FP_curve_left: {min_pass_rate: 1.0}
+FP_curve_right: {min_pass_rate: 1.0}
+# the earlier scenes on level road keep their marks
+CCRs_20_flat: *ccrs_20
+CCRs_30_flat: *ccrs_30
+CCRs_40_flat: *ccrs_40
+CCRs_50_flat: *ccrs50
+CCRb_50_d2_flat: *ccrb_50_d2
+CCRb_50_d6_flat: *ccrb_50_d6
+FP_none_flat: {min_pass_rate: 1.0}
+FP_adjacent_flat: {min_pass_rate: 1.0}
+FP_follow_flat: {min_pass_rate: 1.0}
+CCRs_50_flat_rain: *ccrs50
+CCRs_50_flat_fog: *ccrs50
+CCRs_50_flat_night: *ccrs50
+CCRs_50_flat_low_sun: *ccrs50
+PED_cross_30_rain: *ped30
+PED_cross_30_fog: *ped30
+PED_cross_30_night: *ped30
+PED_cross_30_low_sun: *ped30
+FP_none_flat_rain: {min_pass_rate: 1.0}
+FP_none_flat_fog: {min_pass_rate: 1.0}
+FP_none_flat_night: {min_pass_rate: 1.0}
+FP_none_flat_low_sun: {min_pass_rate: 1.0}

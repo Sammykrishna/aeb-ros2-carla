@@ -150,3 +150,21 @@ def test_latency_rollup_delivered_fraction():
     assert out["delivered"] == 0.95
     assert out["p50_ms"] == 25.0
     assert out["worst_ms"] == 90.0
+
+
+def test_a_single_impact_above_the_limit_breaks_a_worst_impact_mark():
+    runs = [run("PED", "PASS")] * 9 + [run("PED", "COLLISION", impact_kmh=26.0)]
+    found = check_expectations(summarize(runs), {"PED": {"max_impact_kmh": 25}})
+    assert "worst impact 26.0" in found["PED"][0]
+    assert not check_expectations(summarize(runs), {"PED": {"max_impact_kmh": 26}})
+
+
+def test_a_mark_of_zero_means_no_impact_at_all():
+    runs = [run("PED", "PASS")] * 9 + [run("PED", "COLLISION", impact_kmh=3.0)]
+    assert "PED" in check_expectations(summarize(runs), {"PED": {"max_impact_kmh": 0}})
+    assert not check_expectations(summarize([run("PED", "PASS")] * 10), {"PED": {"max_impact_kmh": 0}})
+
+
+def test_an_invalid_run_cannot_meet_a_worst_impact_mark():
+    runs = [run("PED", "PASS")] * 9 + [run("PED", "INVALID")]
+    assert "PED" in check_expectations(summarize(runs), {"PED": {"max_impact_kmh": 25}})

@@ -1,12 +1,52 @@
 # Euro NCAP-style car-to-car rear (CCR) scenarios. Speeds in km/h, gap in m.
-CCRs_20: {type: stationary, ego_kmh: 20, target_kmh: 0,  gap_m: 80}
-CCRs_30: {type: stationary, ego_kmh: 30, target_kmh: 0,  gap_m: 80}
-CCRs_40: {type: stationary, ego_kmh: 40, target_kmh: 0,  gap_m: 80}
-CCRs_50: {type: stationary, ego_kmh: 50, target_kmh: 0,  gap_m: 80}
+CCRs_20: &ccrs_20 {type: stationary, ego_kmh: 20, target_kmh: 0,  gap_m: 80}
+CCRs_30: &ccrs_30 {type: stationary, ego_kmh: 30, target_kmh: 0,  gap_m: 80}
+CCRs_40: &ccrs_40 {type: stationary, ego_kmh: 40, target_kmh: 0,  gap_m: 80}
+CCRs_50: &ccrs_50 {type: stationary, ego_kmh: 50, target_kmh: 0,  gap_m: 80}
 CCRm_50_20: {type: moving,  ego_kmh: 50, target_kmh: 20, gap_m: 80, duration_s: 16}
-CCRb_50_d2: {type: braking, ego_kmh: 50, target_kmh: 50, gap_m: 40, target_decel_mps2: 2.0, brake_after_s: 1.0}
-CCRb_50_d6: {type: braking, ego_kmh: 50, target_kmh: 50, gap_m: 12, target_decel_mps2: 6.0, brake_after_s: 1.0}
+CCRb_50_d2: &ccrb_50_d2 {type: braking, ego_kmh: 50, target_kmh: 50, gap_m: 40, target_decel_mps2: 2.0, brake_after_s: 1.0}
+CCRb_50_d6: &ccrb_50_d6 {type: braking, ego_kmh: 50, target_kmh: 50, gap_m: 12, target_decel_mps2: 6.0, brake_after_s: 1.0}
 # false-positive checks: no real threat, so the AEB must never command the brake
-FP_none: {type: none, no_target: true, false_positive: true, ego_kmh: 50, gap_m: 0, road_m: 190, duration_s: 12}
-FP_adjacent: {type: stationary, false_positive: true, ego_kmh: 50, target_kmh: 0, gap_m: 60, lateral_offset_m: -3.5, road_m: 140, duration_s: 8.5}
-FP_follow: {type: moving, false_positive: true, ego_kmh: 50, target_kmh: 50, gap_m: 15, road_m: 190, duration_s: 12}
+FP_none: &fp_none {type: none, no_target: true, false_positive: true, ego_kmh: 50, gap_m: 0, road_m: 190, duration_s: 12}
+FP_adjacent: &fp_adjacent {type: stationary, false_positive: true, ego_kmh: 50, target_kmh: 0, gap_m: 60, lateral_offset_m: -3.5, road_m: 140, duration_s: 8.5}
+FP_follow: &fp_follow {type: moving, false_positive: true, ego_kmh: 50, target_kmh: 50, gap_m: 15, road_m: 190, duration_s: 12}
+# a child crossing from the right at 5 km/h, aimed at the middle of the car's front (un r152, paragraph 6.6)
+PED_cross_20: {type: crossing, ego_kmh: 20, target_kmh: 0, gap_m: 80, walk_offset_m: 4.0, duration_s: 19, spawn: [45, -3, 285.0]}
+PED_cross_30: &ped_cross_30 {type: crossing, ego_kmh: 30, target_kmh: 0, gap_m: 80, walk_offset_m: 4.0, duration_s: 13.5, spawn: [45, -3, 285.0]}
+PED_cross_40: {type: crossing, ego_kmh: 40, target_kmh: 0, gap_m: 80, walk_offset_m: 4.0, duration_s: 10, spawn: [45, -3, 285.0]}
+PED_cross_60: {type: crossing, ego_kmh: 60, target_kmh: 0, gap_m: 80, walk_offset_m: 4.0, duration_s: 6.5, spawn: [45, -3, 285.0]}
+# the two false reaction scenes of un r152 annex 3, appendix 2
+FP_ped_side: {type: standing, false_positive: true, ego_kmh: 50, target_kmh: 0, gap_m: 60, side_clearance_m: 1.0, duration_s: 7.5, spawn: [45, -3, 285.0]}
+FP_between_cars: {type: stationary, false_positive: true, ego_kmh: 50, target_kmh: 0, gap_m: 60, between_gap_m: 4.5, duration_s: 7.5, spawn: [45, -3, 285.0]}
+# a slower car moves in from the left lane over 3 s, starting at the given time to collision
+CUTIN_far: {type: cutin, ego_kmh: 50, target_kmh: 20, gap_m: 45, lateral_offset_m: -3.5, cutin_ttc_s: 4.0, lane_change_s: 3.0, duration_s: 11, spawn: [45, -3, 285.0]}
+CUTIN_near: {type: cutin, ego_kmh: 50, target_kmh: 20, gap_m: 45, lateral_offset_m: -3.5, cutin_ttc_s: 3.0, lane_change_s: 3.0, duration_s: 11, spawn: [45, -3, 285.0]}
+FP_cutin_faster: {type: cutin, false_positive: true, ego_kmh: 50, target_kmh: 60, gap_m: 8, lateral_offset_m: -3.5, cutin_after_s: 1.0, lane_change_s: 3.0, duration_s: 6, spawn: [45, -3, 285.0]}
+# 147 m radius bends. the parked car is in the ego lane, or in the lane on the outside of the bend
+CURVE_stop_40: {type: stationary, curve: true, spawn: [35, 4, 160.0], ego_kmh: 40, target_kmh: 0, gap_m: 60, duration_s: 14}
+CURVE_stop_50: {type: stationary, curve: true, spawn: [35, -3, 10.0], ego_kmh: 50, target_kmh: 0, gap_m: 60, duration_s: 11}
+FP_curve_left: {type: stationary, curve: true, false_positive: true, spawn: [35, 4, 160.0], ego_kmh: 50, target_kmh: 0, gap_m: 60, lateral_offset_m: 3.5, duration_s: 6.5}
+FP_curve_right: {type: stationary, curve: true, false_positive: true, spawn: [35, -3, 10.0], ego_kmh: 50, target_kmh: 0, gap_m: 60, lateral_offset_m: -3.5, duration_s: 6.5}
+# the earlier scenes again on level road. the road they use climbs 2.5 to 6 percent, and r152 allows 1
+CCRs_20_flat: {<<: *ccrs_20, spawn: [45, -3, 285.0]}
+CCRs_30_flat: {<<: *ccrs_30, spawn: [45, -3, 285.0]}
+CCRs_40_flat: {<<: *ccrs_40, spawn: [45, -3, 285.0]}
+CCRs_50_flat: &ccrs_50_flat {<<: *ccrs_50, spawn: [45, -3, 285.0]}
+CCRb_50_d2_flat: {<<: *ccrb_50_d2, spawn: [45, -3, 285.0]}
+CCRb_50_d6_flat: {<<: *ccrb_50_d6, spawn: [45, -3, 285.0]}
+FP_none_flat: &fp_none_flat {<<: *fp_none, spawn: [45, -3, 285.0], duration_s: 8}
+FP_adjacent_flat: {<<: *fp_adjacent, spawn: [45, -3, 285.0]}
+FP_follow_flat: {<<: *fp_follow, spawn: [45, -3, 285.0], duration_s: 7}
+# weather only changes what the camera sees, and fog is only drawn at the epic quality setting
+CCRs_50_flat_rain: {<<: *ccrs_50_flat, weather: rain}
+CCRs_50_flat_fog: {<<: *ccrs_50_flat, weather: fog}
+CCRs_50_flat_night: {<<: *ccrs_50_flat, weather: night}
+CCRs_50_flat_low_sun: {<<: *ccrs_50_flat, weather: low_sun}
+PED_cross_30_rain: {<<: *ped_cross_30, weather: rain}
+PED_cross_30_fog: {<<: *ped_cross_30, weather: fog}
+PED_cross_30_night: {<<: *ped_cross_30, weather: night}
+PED_cross_30_low_sun: {<<: *ped_cross_30, weather: low_sun}
+FP_none_flat_rain: {<<: *fp_none_flat, weather: rain}
+FP_none_flat_fog: {<<: *fp_none_flat, weather: fog}
+FP_none_flat_night: {<<: *fp_none_flat, weather: night}
+FP_none_flat_low_sun: {<<: *fp_none_flat, weather: low_sun}

@@ -39,9 +39,9 @@ Safety critical commands use a reliable QoS profile and sensor streams default t
 
 ### How the controller decides
 
-The controller does not use fixed time-to-collision thresholds. Every cycle it asks how hard the car would have to brake right now to stop before the target, allowing for the response delay and a safety margin. It compares that with the most the car can actually deliver, which I measured at 4.5 m/s2 (the simulated brakes give about 0.67 + 3.83 times the brake command). With the [corrected physics](#the-simulator-stopped-cars-too-sharply-at-low-speed) the car gives 4.4, and I have not fed that back into the controller.
+The controller does not use fixed time-to-collision thresholds. Every cycle it asks how hard the car would have to brake right now to stop before the target, allowing for the response delay and a safety margin. It compares that with the most the car can actually deliver, which I measured at 4.5 m/s2 (the simulated brakes give about 0.67 + 3.83 times the brake command). With the [corrected physics](#the-simulator-stopped-cars-too-sharply-at-low-speed) the car gives 4.4 on the road most of these scenes use, and only 4.05 on level ground, because that road [turned out to be a hill](#the-road-was-a-hill). I have not fed either figure back into the controller.
 
-Below 30 percent of that limit it stays idle. Above it, it warns. From 65 percent it brakes with a pedal level that follows the demand, and from 90 percent, sustained for 0.3 s, it brakes fully. Two things stop it from reacting to noise: a braking state has to hold for a short time before it is entered, and a hard braking lead car only counts once the estimate is confirmed. If the threat goes away for a second the brake releases, and the brake level also decays slowly as the demand falls instead of staying at its peak.
+Below 30 percent of that limit it stays idle. Above it, it warns. From 65 percent it brakes with a pedal level that follows the demand, and from 90 percent, sustained for 0.3 s, it brakes fully. Two things stop it from reacting to noise: a braking state has to hold for a short time before it is entered, and a hard braking lead car only counts once the estimate is confirmed. If the threat goes away for a second the brake releases, unless the car is still rolling toward a stopped object, in which case it brakes on to a stop. The brake level also decays slowly as the demand falls instead of staying at its peak.
 
 ## What the results say
 
@@ -98,7 +98,7 @@ Here are the two runs from the clips above as time series. On the left the brake
 
 ### Thirty varied runs per scenario
 
-A single run proves very little, so I added a regression test that runs every scenario thirty times. Each run gets a seed that nudges the setup. The ego and lead speeds move by about 1 km/h, the starting gap by 5 percent, the target's sideways offset by 20 cm, the moment a lead car starts braking by 0.2 s, and the target is one of six car models. The seed makes the setup reproducible, but not the whole run, because the pipeline has its own timing noise.
+A single run proves very little, so I added a regression test that runs every scenario thirty times. Each run gets a seed that nudges the setup. The ego and lead speeds move by about 1 km/h, the starting gap by 5 percent, the target's sideways offset by 20 cm, the moment a lead car starts braking by 0.2 s, and the target is one of six car models. The seed makes the setup reproducible, but not the whole run, because the pipeline has its own timing noise. All of these scenes except the hard braking lead run on a [climbing road](#the-road-was-a-hill), which I found later.
 
 ![Stopping distance for thirty varied runs of each scenario](docs/media/regression_gaps.png)
 
@@ -158,7 +158,7 @@ Others have reported this, and [what I found about their fixes](docs/prior_work.
 | 0.8 | 3.5 m/s2 | 27.3 m/s2 | 3.6 m/s2 | 3.6 m/s2 |
 | 1.0 | 4.3 m/s2 | 27.3 m/s2 | 4.4 m/s2 | 4.4 m/s2 |
 
-At full pedal a stop from 50 km/h now takes 22.6 m instead of 19.0 m. Here is what that did to the same thirty seeds, with the controller unchanged.
+These were measured on the climbing road. At full pedal a stop from 50 km/h there now takes 22.6 m instead of 19.0 m. Here is what that did to the same thirty seeds, with the controller unchanged.
 
 | Scenario | Median stopping gap, old to new |
 |---|---|
@@ -169,7 +169,7 @@ At full pedal a stop from 50 km/h now takes 22.6 m instead of 19.0 m. Here is wh
 | Slow lead car | 3.4 to 3.4 m |
 | Braking lead, 2 m/s2 | 8.7 to 3.8 m |
 
-Every collision scene still met its expectation. On the hard braking lead the old setting reported 5 avoided crashes in 60 runs and the new one reports none, while the median impact hardly moved. Those five escapes were the locked wheels. The car also delivers 4.4 m/s2 at best, less than the 5.0 m/s2 that the UN regulation for these systems requires an emergency brake to ask for, so all of this describes a weak braking car.
+Every collision scene still met its expectation. On the hard braking lead the old setting reported 5 avoided crashes in 60 runs and the new one reports none, while the median impact hardly moved. Those five escapes were the locked wheels. The car also delivers 4.4 m/s2 at best on that road and 4.05 on level ground, less than the 5.0 m/s2 that the UN regulation for these systems requires an emergency brake to ask for, so all of this describes a weak braking car.
 
 ### The car in the next lane was not in a lane
 
@@ -223,13 +223,80 @@ The uncomfortable part is that my original default, best effort with a queue of 
 
 I would not read more into these numbers than they hold. Even when 90 percent of detections arrived, only 60 percent of runs passed, so delivery is not the whole story. The simulator shares the CPU with the load, so the busy machine slows CARLA and my pacing as well as the middleware, and I did not separate those. I think large messages are the reason Fast DDS suffers, because a 1.5 MB image is split into many fragments and best effort never resends a lost one, but I have not confirmed that with packet counters. And this is ten seeds per cell on one machine with one kind of synthetic load, so a different load or a tuned middleware configuration could shift the picture.
 
+## Wider tests
+
+Everything above is about a car straight ahead on a straight road. I added crossing and standing pedestrians, cut-ins, curves and weather, with a rule that came straight out of the broken next lane scene: a new scene counts only after a control run, where the car ignores the brake, shows that it does what its name says. A threat has to end in a crash with the intended object, a quiet scene has to finish untouched, and a crossing child has to walk at 5 km/h and meet the middle of the car within 10 cm. `scripts/validate_scenes.py` checks this. The pedestrian scenes and their impact limits follow UN R152. The [plan](docs/coverage_plan.md), with what others do and every pass mark, was written before the controller saw any of these scenes, and I have not changed the controller since.
+
+The checks paid off before there was a single result. They caught a pedestrian that started walking half a tick late and a "low sun" that sat beside the car where it should have been in front. Along the way I also found that CARLA raises no collision event when a car hits a pedestrian, so the harness works out contact from positions.
+
+Every new scene ran ten times. Together with the weather and level road runs below that is 370 runs, none of them invalid. Ten runs give wide intervals, and ten out of ten only shows a pass rate of at least about 72 percent.
+
+| Scene | Pass mark | Result |
+|---|---|---|
+| Child crosses, car at 20 km/h | no impact | pass, 10 of 10 avoided |
+| Child crosses, 30 km/h | no impact | **fail**, hit in all 10 at 10 to 15 km/h |
+| Child crosses, 40 km/h | no impact above 25 km/h | **fail**, 3 of 10 within the limit, worst 27 |
+| Child crosses, 60 km/h | no impact above 45 km/h | **fail**, impacts of 45.0 to 47.8 |
+| Standing pedestrian 1 m beside the car's path | never brakes | pass |
+| Driving between two parked cars | never brakes | pass |
+| Parked car on a bend, 40 km/h | no impact | **fail**, 6 of 10 avoided, worst 14 km/h |
+| Parked car on a bend, 50 km/h | no impact above 25 km/h | **fail**, impacts of 31 to 37 km/h |
+| Parked car in the next lane on a bend, either side | never brakes | **fail**, false brake in all 20 |
+| Car cuts in at 4 s to collision | at least 90% avoided | pass, 10 of 10 |
+| Car cuts in at 3 s to collision | at least 90% avoided | **fail**, hit in all 10 |
+| Faster car merges ahead | never brakes | pass |
+
+Most of this comes from one design choice. The controller only looks at objects whose centre is within 1.5 m of a straight line ahead.
+
+- A crossing child is usually detected before reaching that strip, but nothing happens until they are inside it. The brake follows 0.2 s later. At 30 km/h that is 6 to 8 m from the child, and the car needs about 8 m to stop even once the brake is fully on.
+- On a bend the parked car is in view from about 57 m but only enters the straight strip at 16 to 21 m. From 50 km/h the car needs about 24 m. The same geometry puts a car parked in the next lane inside the strip at around 35 m, and the AEB brakes for it every time.
+- In the close cut-in the brake comes 0.35 to 0.45 s after the other car's centre crosses into the strip. Part of that is waiting to detect it there, and 0.2 s is the tracker collecting enough range samples, because it only keeps samples from inside the strip.
+
+I expected the pedestrian and bend failures and said so in the plan. I did not expect the close cut-in to fail. My model of a controller with perfect measurements had called it avoidable from every start, but it assumed a 0.15 s delay and the braking of the hill described next. Rerun after the fact with level road braking, it is avoidable in 82 percent of starts with that delay and in 31 percent with 0.4 s, so the 90 percent mark was too hopeful. I have left it as written.
+
+### The road was a hill
+
+While placing pedestrians I noticed that the road under nine of my ten earlier scenes climbs, from 2.5 percent at the start to 6 percent further on. R152 allows 1 percent. Only the hard braking lead, which needs less road, had landed on a level one. At full pedal the car slows at 4.40 m/s2 on the hill and 4.05 on level road, and the difference grows at light pedal, 2.10 against 1.64 at 0.4. My brake map was fitted mostly on runs up that hill.
+
+I ran the earlier scenes again on level road with their first ten seeds. The slow lead car needs more level road than Town04 offers, so it is missing.
+
+| Scenario | Hill: passes, mean gap | Level road: passes, mean gap |
+|---|---|---|
+| Stationary target, 20 km/h | 10 of 10, 5.0 m | 10 of 10, 4.6 m |
+| Stationary target, 30 km/h | 10 of 10, 3.8 m | 10 of 10, 2.8 m |
+| Stationary target, 40 km/h | 10 of 10, 3.2 m | 10 of 10, 3.2 m |
+| Stationary target, 50 km/h | 10 of 10, 3.3 m | 10 of 10, 3.2 m |
+| Braking lead, 2 m/s2 | 10 of 10, 3.7 m | **9 of 10**, 3.4 m |
+
+All three false-positive checks stayed quiet, and the hard braking lead, level both times, had the same median impact of 24.3 km/h. Mostly the controller absorbs the weaker braking because it keeps recalculating. The hill was hiding a bug, though. The brake releases when the threat looks gone for a second, even if the car is still creeping towards a stopped car. On the climb, gravity finished the stop. On level road a released car is still rolling at about 2 km/h ten seconds later. This happened in 4 of the 60 level runs with a stationary or braking car ahead. Two braked again in good time, one stopped 10 cm short, and one touched the lead at 2 km/h. The controller now keeps braking while it rolls toward a stopped object. On the same seeds exactly those four runs changed, all stopping 3.2 to 4.8 m short at the first attempt, and ten new seeds per scene showed no early release. [The fix and its checks](docs/release_fix.md) are written up separately.
+
+### Weather
+
+CARLA's weather changes only what the camera sees, so this tests the camera and the detector. It says nothing about braking on a wet road or LiDAR in fog. Low quality draws no fog, so these runs use Epic quality, with a clear run of each scene for comparison.
+
+![Clear, rain, fog, low sun and night as the ego camera sees them](docs/media/weather_scenes.jpg)
+
+| Ten runs each, level road | Clear | Rain | Low sun | Night | Fog |
+|---|---|---|---|---|---|
+| Parked car at 50 km/h, avoided | 10 | 10 | 10 | **8** | **0** |
+| First brake, mean | 36 m | 33 m | 30 m | 27 m | 20 m |
+| Car detected at 20 to 30 m, share of frames | 100% | 100% | 91% | 86% | 40% |
+| Car detected at 30 to 40 m | 100% | 77% | 64% | 30% | 0% |
+| Car detected at 40 to 50 m | 83% | 26% | 7% | 1% | 0% |
+| Child crossing at 30 km/h, mean impact | 13 km/h | 14 km/h | 14 km/h | 14 km/h | 13 km/h |
+| Empty road, false brakes | 0 | 0 | 0 | 0 | 0 |
+
+In fog the car first shows up between 20 and 28 m, which is about the distance needed to stop from 50 km/h before any delay, and every run ends in a crash at 6 to 29 km/h. Both night crashes were against the Nissan Micra, at 8 and 11 km/h. Rain and low sun pass, but the car is seen later, and the closest stop shrinks from 3.1 m in clear weather to 2.2 m in rain and 1.8 m in low sun. Fusion kept almost every box the detector produced, so the camera is what limits these runs.
+
+The unchanged pedestrian row says nothing good about weather. The brake waits for the child to enter the strip, and by then they are so close that every weather detects them in nearly every frame. Further out it differs a lot. At 10 to 20 m the child is detected in 94 percent of frames in clear weather, 80 in rain, 78 in low sun, 50 in fog and 37 at night. At 20 to 30 m even the clear Epic runs manage only 9 percent, against 54 to 82 percent in the Low quality pedestrian runs above. Any fix that predicts where the child is heading will run into this.
+
 ## What is still not good
 
 The hard braking lead car still collides, at about half the original speed. On thirty recorded runs, counting from the moment the lead starts braking, the closing speed shows up after about 270 ms, the estimate of the lead's braking crosses its threshold at about 370 ms and is confirmed at about 590 ms, and the brake command follows at about 620 ms. A controller handed the true speeds would command at about 190 ms. A simple physics model of the crash, which came within 1 km/h of the simulator on those runs, says a brake that reaches the car within 100 ms avoids all thirty, within 200 ms avoids 20, and after 400 ms avoids none. Relaxing the confirmation timers changed almost nothing in an earlier replay, and [other trackers](#reacting-faster-to-a-braking-lead) trade speed for early braking. Getting much further probably needs a better noise model or earlier cues than range alone, such as brake lights or radar velocity.
 
-The stationary target runs stop 3 to 6 m short. Some margin is deliberate. The car needs about 23 m to stop from 50 km/h before any margin, and my offline simulation showed that braking any later collided under plausible model errors such as weaker brakes or extra delay. Real cars brake much harder, so a real system could wait longer.
+The stationary target runs stop 3 to 6 m short. Some margin is deliberate. On level road the car needs about 25 m to stop from 50 km/h before any margin, and my offline simulation showed that braking any later collided under plausible model errors such as weaker brakes or extra delay. Real cars brake much harder, so a real system could wait longer.
 
-Other limits worth knowing. Thirty runs per scenario still leaves an interval of about 11 percentage points. It is all simulation, with one ego car model, one map and no weather. False positives were only tested in three situations, and I have not tried pedestrians, curves, cut-ins, shadows or oncoming traffic. I have not rechecked my offline controller simulation since the physics fix, so I only trust it to screen options.
+Other limits worth knowing. Thirty runs per scenario still leaves an interval of about 11 percentage points. It is all simulation, with one ego car model and one map. The [wider tests](#wider-tests) show an AEB that fails for crossing pedestrians above 20 km/h, on bends, in a close cut-in, in fog and sometimes at night, and I have not tried shadows or oncoming traffic. I have not rechecked my offline controller simulation since the physics fix, so I only trust it to screen options. With the current scenario code, one moving lead seed on the hill brakes at 37.5 m, a time to collision of 4.8 s, after a jump in the measured range when the car is first seen. Both the old and the fixed controller do this, so the tracker needs to handle a first sighting better.
 
 ## Things I got wrong along the way
 
@@ -266,7 +333,7 @@ source install/setup.bash
 
 Build with `python -m colcon` so the entry points use the venv interpreter. The system Python cannot import `carla`.
 
-Start CARLA, then run scenarios. Keep the quality on Low, because a 6 GB card is tight.
+Start CARLA, then run scenarios. Keep the quality on Low, because a 6 GB card is tight. The weather set is the exception.
 
 ```bash
 ~/CARLA_0.9.16/CarlaUE4.sh -quality-level=Low -RenderOffScreen -nosound &
@@ -291,6 +358,17 @@ The regression test needs a running CARLA server.
 python -m aeb_bringup.regression --runs 30                 # about 100 minutes, writes docs/regression_report.md
 AEB_REGRESSION=1 AEB_REGRESSION_RUNS=3 python -m pytest src/aeb_bringup/test/test_regression_sim.py
 ```
+
+The wider scenes have their own sets. Run the control check first, since a result only counts for a scene that passes it. It covers the new scenes by default and takes `--scenarios` for the rest.
+
+```bash
+python scripts/validate_scenes.py --runs 3
+python -m aeb_bringup.regression --set coverage --runs 10 --out regression_runs_cov --report docs/coverage_report.md
+python -m aeb_bringup.regression --set flat --runs 10 --out regression_runs_flat --report docs/flat_report.md
+python -m aeb_bringup.regression --set weather --runs 10 --out regression_runs_weather --report docs/weather_report.md
+```
+
+For the weather set, start CARLA with `-quality-level=Epic`. On a 6 GB card, load Town04 and wait half a minute before starting, so that video memory settles and the detector fits.
 
 The runner exits with an error if any scenario misses its expectation in `config/regression.yaml`, which makes it usable as a CI gate. It saves each run as a small JSON file, resumes after a crash, retries an infrastructure error once, and cleans up any nodes left over from a launch that timed out. The pytest wrapper skips itself unless `AEB_REGRESSION=1` is set and CARLA is reachable.
 
@@ -332,10 +410,11 @@ The tests need no simulator.
 python -m pytest src/aeb_controller/test/test_state_machine.py src/aeb_controller/test/test_tracking.py \
   src/aeb_fusion/test/test_geometry.py src/aeb_bringup/test/test_aeb_lifecycle.py \
   src/aeb_bringup/test/test_scenario_math.py src/aeb_bringup/test/test_regression_stats.py \
+  src/aeb_bringup/test/test_scene_math.py \
   src/aeb_common/test/test_qos.py
 ```
 
-That is 75 tests. They cover the controller logic, the tracker, the fusion geometry, the regression statistics and the controller's lifecycle transitions through `launch_testing`. The auto-generated flake8 and pep257 stubs that `ros2 pkg create` adds enforce ROS style and are not part of this list.
+That is 96 tests. They cover the controller logic, the tracker, the fusion geometry, the scene geometry, the regression statistics and the controller's lifecycle transitions through `launch_testing`. The auto-generated flake8 and pep257 stubs that `ros2 pkg create` adds enforce ROS style and are not part of this list.
 
 ## What is in the repository
 
@@ -346,15 +425,15 @@ src/aeb_fusion/       fusion node and geometry.py (nearest cluster depth)
 src/aeb_controller/   lifecycle node, tracking.py, state_machine.py
 src/aeb_bringup/      launch file, scenarios.yaml, params, CARLA bridge, regression and sweep runners, statistics, latency probe, tests
 scripts/              run_scenarios.sh, analyze_bags.py, controller_sim.py, make_charts.py, make_pov_gif.py,
-                      latency_analysis.py, brake_probe.py, ideal_brake.py, tracker_screen.py
+                      latency_analysis.py, brake_probe.py, ideal_brake.py, tracker_screen.py, validate_scenes.py
 benchmarks/           detector benchmark, offline fusion test, and their CSV results
-docs/                 regression and sweep reports and data, prior_work.md, and media/ with the charts and clips
+docs/                 regression and sweep reports and data, prior_work.md, coverage_plan.md, and media/
 ```
 
 `controller_sim.py` is the offline controller simulation I used to screen thresholds. It uses the measured brake map and the measured estimate noise. Run it with `validate` to compare it against the last recorded CARLA results.
 
 ## What comes next
 
-Next I want to widen what is tested, with pedestrians, curves, cut-ins and weather, since three false-positive checks and one kind of threat are thin evidence. A faster reaction to a hard braking lead is still open, and the most promising lead is the multiple model filter with a noise model that handles range jumps, judged on seeds it has not seen. The sweep also leaves questions open: finding out why Fast DDS best effort drops so much, trying tuned Cyclone and Fast DDS settings, and testing other kinds of stress such as a lossy network.
+The wider tests set the order. First the controller should judge objects by where they are heading and not only where they are, using its own yaw rate for bends and the object's sideways motion for pedestrians and cut-ins. Its brake map should also be fitted again on level road. Every one of those changes has to be judged on new seeds, with all the quiet scenes still quiet. After that come the faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the most promising lead, and the open middleware questions: why Fast DDS best effort drops so much, how tuned settings compare, and what a lossy network does.
 
 Licensed under Apache 2.0.

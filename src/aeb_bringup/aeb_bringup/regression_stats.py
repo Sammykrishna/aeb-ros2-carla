@@ -54,6 +54,7 @@ def summarize(runs: list[dict]) -> dict[str, dict]:
             first_brake_ttc_s=_spread(ttcs_s),
             impact_kmh=_spread([r["impact_kmh"] for r in mine if r["result"] == "COLLISION"]),
             impact_median_kmh=float(np.median(impacts)) if impacts else None,
+            impact_max_kmh=float(max(impacts)) if impacts else None,
             impact_p95_kmh=float(np.percentile(impacts, 95)) if impacts else None,
             false_brakes=results.count("FALSE_BRAKE"))
     return summary
@@ -64,14 +65,15 @@ def check_expectations(summary: dict[str, dict], expectations: dict[str, dict]) 
     for name, s in summary.items():
         exp = expectations.get(name, {})
         found = []
-        if exp.get("expect") == "mitigate":
+        if exp.get("expect") == "mitigate" or "max_impact_kmh" in exp:
             bad = [res for res in s["counts"] if res not in ("PASS", "COLLISION")]
             if bad:
                 found.append(f"unexpected results {bad}")
-            for key, label in (("median", "median"), ("p95", "95th percentile")):
-                value, limit = s[f"impact_{key}_kmh"], exp[f"max_{key}_impact_kmh"]
-                if value is not None and value > limit:
-                    found.append(f"{label} impact {value:.1f} km/h above the {limit} km/h limit")
+            for key, label in (("median", "median impact"), ("p95", "95th percentile impact"), ("max", "worst impact")):
+                limit = exp.get("max_impact_kmh" if key == "max" else f"max_{key}_impact_kmh")
+                value = s[f"impact_{key}_kmh"]
+                if limit is not None and value is not None and value > limit:
+                    found.append(f"{label} {value:.1f} km/h above the {limit} km/h limit")
         elif s["pass_rate"] < exp.get("min_pass_rate", 0.9):
             found.append(f"pass rate {s['pass_rate']:.0%} below {exp.get('min_pass_rate', 0.9):.0%} ({s['counts']})")
         # a run that stops clear can still have braked long before there was anything to brake for

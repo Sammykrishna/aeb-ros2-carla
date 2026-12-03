@@ -15,6 +15,15 @@ from .regression_stats import check_expectations, markdown_report, summarize
 
 SCENARIOS = ["CCRs_20", "CCRs_30", "CCRs_40", "CCRs_50", "CCRm_50_20", "CCRb_50_d2", "CCRb_50_d6",
              "FP_none", "FP_adjacent", "FP_follow"]
+COVERAGE = ["PED_cross_20", "PED_cross_30", "PED_cross_40", "PED_cross_60", "FP_ped_side", "FP_between_cars",
+            "CUTIN_far", "CUTIN_near", "FP_cutin_faster", "CURVE_stop_40", "CURVE_stop_50", "FP_curve_left",
+            "FP_curve_right"]
+# the earlier scenes that fit on the 120 m of level road
+FLAT = [name + "_flat" for name in SCENARIOS if name != "CCRm_50_20"]
+# run these with the server at epic quality, with the plain three as the clear weather reference
+WEATHER = [name + suffix for name in ("CCRs_50_flat", "PED_cross_30", "FP_none_flat")
+           for suffix in ("", "_rain", "_fog", "_night", "_low_sun")]
+SETS = dict(baseline=SCENARIOS, coverage=COVERAGE, flat=FLAT, weather=WEATHER)
 LAUNCH_TIMEOUT_S = 150
 
 
@@ -92,7 +101,8 @@ def run_all(scenarios: list[str], runs: int, out_dir: Path | str, seed0: int = 0
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=10)
-    parser.add_argument("--scenarios", nargs="+", default=SCENARIOS)
+    parser.add_argument("--set", choices=SETS, default="baseline")
+    parser.add_argument("--scenarios", nargs="+", help="run these instead of a whole set")
     parser.add_argument("--out", default="regression_runs")
     parser.add_argument("--seed0", type=int, default=0)
     parser.add_argument("--report", default="docs/regression_report.md")
@@ -102,7 +112,7 @@ def main():
         sys.exit("no CARLA server on localhost:2000")
     preload_town()
 
-    runs = run_all(args.scenarios, args.runs, args.out, args.seed0, bags_dir=args.bags)
+    runs = run_all(args.scenarios or SETS[args.set], args.runs, args.out, args.seed0, bags_dir=args.bags)
     summary = summarize(runs)
     violations = check_expectations(summary, load_expectations())
     report = markdown_report(summary, violations)
