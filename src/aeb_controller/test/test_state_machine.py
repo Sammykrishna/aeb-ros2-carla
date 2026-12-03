@@ -162,6 +162,22 @@ def test_brake_does_not_release_while_the_threat_is_still_there():
     assert settle(sm, 8.0, 30.0, 8.0, t0_s=0.1, secs=2.0)[0] in (AebState.PARTIAL_BRAKE, AebState.FULL_BRAKE)
 
 
+def test_brake_stays_on_while_crawling_toward_a_stopped_object():
+    sm = AebStateMachine()
+    sm.step(0.0, V50, 12.0, V50)
+    # closing below the noise floor makes the required decel zero, which used to release the brake
+    st, brake, _, a_req_mps2 = settle(sm, 0.6, 4.0, 0.3, t0_s=0.1, secs=3.0)
+    assert a_req_mps2 == 0.0 and st in (AebState.PARTIAL_BRAKE, AebState.FULL_BRAKE) and brake > 0.0
+    assert sm.step(3.2, 0.05, 4.0, 0.0)[0] == AebState.HOLD
+
+
+def test_brake_releases_once_a_moving_lead_has_been_matched():
+    sm = AebStateMachine()
+    sm.step(0.0, V50, 12.0, V50)
+    st, brake, _, _ = settle(sm, 6.0, 15.0, 0.0, t0_s=0.1, secs=1.5)
+    assert st == AebState.IDLE and brake == 0.0
+
+
 def test_can_brake_again_after_a_release():
     sm = AebStateMachine()
     sm.step(0.0, V50, 12.0, V50)

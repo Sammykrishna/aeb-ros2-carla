@@ -39,6 +39,7 @@ class AebParams:
     max_closing_excess_mps: float = 1.0
     min_dwell_s: float = 0.4
     stopped_speed_mps: float = 0.1
+    stopped_target_mps: float = 1.0
     hold_time_s: float = 2.0
 
 
@@ -141,9 +142,9 @@ class AebStateMachine:
             self.full_low_since_s = None
             self.wanted_since_s.pop(FULL_BRAKE_IDX, None)
 
-    def _release_if_threat_gone(self, now_s: float, ratio: float):
+    def _release_if_threat_gone(self, now_s: float, ratio: float, rolling_to_stopped: bool):
         p = self.p
-        if ratio >= p.release_ratio:
+        if ratio >= p.release_ratio or rolling_to_stopped:
             self.low_since_s = None
             return
         self.low_since_s = now_s if self.low_since_s is None else self.low_since_s
@@ -177,7 +178,9 @@ class AebStateMachine:
         ratio = a_req_mps2 / p.max_decel_mps2
 
         if braking:
-            self._release_if_threat_gone(now_s, ratio)
+            # near standstill the required decel is tiny, but a released car creeps on into a stopped object
+            rolling_to_stopped = range_m is not None and ego_speed_mps - closing_mps < p.stopped_target_mps
+            self._release_if_threat_gone(now_s, ratio, rolling_to_stopped)
             self._step_down_from_full(now_s, ratio)
             braking = self.state in BRAKING
 
