@@ -20,8 +20,8 @@ SEEDS = range(5)
 SCENARIOS = {"CCRs_20": (20, 0, 80, 0.0, 0.0), "CCRs_30": (30, 0, 80, 0.0, 0.0), "CCRs_40": (40, 0, 80, 0.0, 0.0),
              "CCRs_50": (50, 0, 80, 0.0, 0.0), "CCRm_50_20": (50, 20, 80, 0.0, 0.0),
              "CCRb_50_d2": (50, 50, 40, 2.0, 1.0), "CCRb_50_d6": (50, 50, 12, 6.0, 1.0)}
-# fitted on the recorded bags: decel = 0.67 + 3.83 * brake (4.5 m/s2 at full brake), ~0.15 s to respond
-NOMINAL = dict(gain_mps2=3.83, offset_mps2=0.67, cmd_delay_s=0.15, lag_s=0.1, range_bias_m=0.0)
+# fitted on level road with scripts/fit_brake_map.py: decel = 0.03 + 4.02 * brake (4.05 m/s2 at full brake), ~0.15 s to respond
+NOMINAL = dict(gain_mps2=4.02, offset_mps2=0.03, cmd_delay_s=0.15, lag_s=0.1, range_bias_m=0.0)
 
 
 def ar1(prev: float, noise: tuple[float, float], rng: np.random.Generator) -> float:

@@ -37,8 +37,8 @@ def ideal_cutin(cfg: dict, brake_delay_s: float = 0.15, corridor_m: float = 1.5)
         _, brake, *_ = sm.step(t_s, ego_mps, gap_m if seen else None, closing_mps if seen else 0.0)
         queued.append(brake)
         applied = queued.pop(0)
-        # fitted on recorded runs: 4.4 m/s2 at full brake
-        decel_mps2 = 0.67 + 3.73 * applied if applied > 0.0 else 0.0
+        # fitted on level road with scripts/fit_brake_map.py
+        decel_mps2 = 0.03 + 4.02 * applied if applied > 0.0 else 0.0
         ego_mps = max(0.0, ego_mps - decel_mps2 * DT_S)
         gap_m, t_s = gap_m - closing_mps * DT_S, t_s + DT_S
         if gap_m <= 0.0:
