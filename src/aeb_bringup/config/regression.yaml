@@ -28,20 +28,22 @@ CURVE_stop_40: {max_impact_kmh: 0}
 CURVE_stop_50: {max_impact_kmh: 25}
 FP_curve_left: {min_pass_rate: 1.0}
 FP_curve_right: {min_pass_rate: 1.0}
-# the earlier scenes on level road keep their marks
-CCRs_20_flat: *ccrs_20
-CCRs_30_flat: *ccrs_30
-CCRs_40_flat: *ccrs_40
-CCRs_50_flat: *ccrs50
-CCRb_50_d2_flat: *ccrb_50_d2
+# the baseline, on level road. the early braking limits follow the same rule as above, recomputed for the
+# level road brake map (docs/brake_map.md). the hill marks above belong to the old map
+CCRs_20_flat: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.2}
+CCRs_30_flat: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.6}
+CCRs_40_flat: {min_pass_rate: 0.9, max_first_brake_ttc_s: 3.0}
+CCRs_50_flat: &ccrs50_flat {min_pass_rate: 0.9, max_first_brake_ttc_s: 3.5}
+CCRm_50_20_flat: {min_pass_rate: 0.9, max_first_brake_ttc_s: 2.6}
+CCRb_50_d2_flat: {min_pass_rate: 0.9, max_first_brake_gap_m: 32.5}
 CCRb_50_d6_flat: *ccrb_50_d6
 FP_none_flat: {min_pass_rate: 1.0}
 FP_adjacent_flat: {min_pass_rate: 1.0}
 FP_follow_flat: {min_pass_rate: 1.0}
-CCRs_50_flat_rain: *ccrs50
-CCRs_50_flat_fog: *ccrs50
-CCRs_50_flat_night: *ccrs50
-CCRs_50_flat_low_sun: *ccrs50
+CCRs_50_flat_rain: *ccrs50_flat
+CCRs_50_flat_fog: *ccrs50_flat
+CCRs_50_flat_night: *ccrs50_flat
+CCRs_50_flat_low_sun: *ccrs50_flat
 PED_cross_30_rain: *ped30
 PED_cross_30_fog: *ped30
 PED_cross_30_night: *ped30

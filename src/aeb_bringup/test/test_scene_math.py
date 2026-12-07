@@ -6,6 +6,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 
 from aeb_bringup.regression import SETS
+from aeb_controller.state_machine import AebParams
 from aeb_bringup.scenario_cfg import CHILD_MODELS, jitter_cfg
 from aeb_bringup.scene_math import (clearance_m, lane_change, path_coords, path_pose, pursuit_curvature,
                                     walker_lead_s)
@@ -71,11 +72,13 @@ def test_every_listed_scene_is_defined_and_judged():
             assert name in scenarios and name in marks, name
 
 
-def test_flat_copies_differ_only_in_road_and_length():
+def test_level_copies_differ_only_in_road_and_length():
     scenarios = load("scenarios")
-    for name in SETS["flat"]:
+    for name in SETS["baseline"]:
         base, flat = scenarios[name.removesuffix("_flat")], scenarios[name]
-        assert {k for k in flat if flat[k] != base.get(k)} <= {"spawn", "duration_s"}, name
+        # the moving lead starts closer so that both cars stay on the 120 m straight
+        allowed = {"spawn", "duration_s", "gap_m"} if name == "CCRm_50_20_flat" else {"spawn", "duration_s"}
+        assert {k for k in flat if flat[k] != base.get(k)} <= allowed, name
 
 
 def test_crossing_jitter_only_lowers_the_speed():
@@ -94,3 +97,10 @@ def test_cutin_jitter_moves_the_trigger():
     cfg = load("scenarios")["CUTIN_far"]
     triggers = {jitter_cfg(cfg, np.random.default_rng(s))["cutin_ttc_s"] for s in range(5)}
     assert len(triggers) == 5 and all(abs(t - 4.0) <= 0.2 for t in triggers)
+
+
+def test_launch_params_match_the_controller_defaults():
+    # the launch file overrides the defaults, so a stale value here silently undoes a change in AebParams
+    launched = load("aeb_params")["aeb_controller"]["ros__parameters"]
+    defaults = vars(AebParams())
+    assert {k: v for k, v in launched.items() if k in defaults} == {k: defaults[k] for k in launched if k in defaults}

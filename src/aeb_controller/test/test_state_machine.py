@@ -104,7 +104,7 @@ def test_partial_brake_never_drops_when_decay_is_off():
 def test_partial_brake_decay_stops_at_the_minimum_level():
     sm = AebStateMachine(replace(P, release_s=100.0))
     settle(sm, V50, 34.0, V50)
-    assert settle(sm, V50, 80.0, V50, t0_s=0.5, secs=3.0)[1] == P.min_partial_brake
+    assert settle(sm, V50, 200.0, V50, t0_s=0.5, secs=3.0)[1] == P.min_partial_brake
 
 
 def test_brake_latches_until_stopped_then_holds_then_releases():
@@ -188,14 +188,14 @@ def test_can_brake_again_after_a_release():
 
 def test_full_brake_needs_the_demand_sustained_unless_it_exceeds_the_cars_limit():
     sm = AebStateMachine()
-    assert settle(sm, V50, 28.0, V50, secs=0.2)[0] == AebState.PARTIAL_BRAKE
-    assert settle(sm, V50, 28.0, V50, t0_s=0.22, secs=0.2)[0] == AebState.FULL_BRAKE
+    assert settle(sm, V50, 31.0, V50, secs=0.2)[0] == AebState.PARTIAL_BRAKE
+    assert settle(sm, V50, 31.0, V50, t0_s=0.22, secs=0.2)[0] == AebState.FULL_BRAKE
 
 
 def test_a_brief_overshoot_past_the_full_threshold_does_not_latch_full_brake():
     sm = AebStateMachine()
     settle(sm, V50, 34.0, V50, secs=0.4)
-    assert sm.step(0.42, V50, 29.0, V50)[0] == AebState.PARTIAL_BRAKE
+    assert sm.step(0.42, V50, 31.0, V50)[0] == AebState.PARTIAL_BRAKE
     assert settle(sm, V50, 34.0, V50, t0_s=0.44, secs=0.4)[0] == AebState.PARTIAL_BRAKE
 
 
@@ -220,3 +220,25 @@ def test_a_range_glitch_on_a_stationary_target_far_away_does_not_brake():
     for i, (range_m, closing_mps) in enumerate([(75.3, 4.0), (67.7, 30.0), (70.0, 22.0), (67.1, 18.0)]):
         out = settle(sm, 5.6, range_m, closing_mps, t0_s=i * 0.25, secs=0.2)
     assert out[0] in (AebState.IDLE, AebState.WARNING) and out[1] == 0.0
+
+
+def test_a_young_track_cannot_close_faster_than_the_ego_drives():
+    sm = AebStateMachine()
+    _, _, ttc_s, a_req_mps2 = sm.step(0.0, 5.6, 40.0, 5.6 + P.max_closing_excess_mps)
+    assert ttc_s == pytest.approx(40.0 / 5.6)
+    assert a_req_mps2 == pytest.approx(required_decel_mps2(40.0, 5.6, 5.6, 0.0, P))
+
+
+def test_an_older_track_may_exceed_the_ego_speed_by_the_usual_margin():
+    sm = AebStateMachine()
+    settle(sm, 5.6, 40.0, 5.6, secs=P.young_track_s)
+    _, _, ttc_s, _ = sm.step(P.young_track_s + 0.05, 5.6, 40.0, 5.6 + P.max_closing_excess_mps)
+    assert ttc_s == pytest.approx(40.0 / (5.6 + P.max_closing_excess_mps))
+
+
+def test_losing_the_track_makes_the_next_one_young_again():
+    sm = AebStateMachine()
+    settle(sm, 5.6, 40.0, 5.6, secs=1.0)
+    sm.step(1.1, 5.6, None, 0.0)
+    _, _, ttc_s, _ = sm.step(1.2, 5.6, 40.0, 5.6 + P.max_closing_excess_mps)
+    assert ttc_s == pytest.approx(40.0 / 5.6)

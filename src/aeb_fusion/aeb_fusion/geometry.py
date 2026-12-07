@@ -15,9 +15,12 @@ def project_to_image(pts_lidar: np.ndarray, cam_in_lidar_m: np.ndarray,
 
 def nearest_cluster_xyz(pts_lidar: np.ndarray, u_px: np.ndarray, v_px: np.ndarray, in_front: np.ndarray,
                         box_px: tuple[float, float, float, float], shrink: float, min_points: int,
-                        depth_window_m: float = 0.5) -> np.ndarray | None:
+                        depth_window_m: float = 0.5, min_z_m: float = -np.inf) -> np.ndarray | None:
     cx_px, cy_px, w_px, h_px = box_px
-    in_box = in_front & (np.abs(u_px - cx_px) < w_px * shrink / 2) & (np.abs(v_px - cy_px) < h_px * shrink / 2)
+    # a box that reaches the road catches road returns, which are nearer than the car or pass under its bumper
+    above_road = pts_lidar[:, 2] > min_z_m
+    in_box = (in_front & above_road & (np.abs(u_px - cx_px) < w_px * shrink / 2)
+              & (np.abs(v_px - cy_px) < h_px * shrink / 2))
     if in_box.sum() < min_points:
         return None
     pts_box = pts_lidar[in_box]

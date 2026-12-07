@@ -13,17 +13,18 @@ from ament_index_python.packages import get_package_share_directory
 
 from .regression_stats import check_expectations, markdown_report, summarize
 
-SCENARIOS = ["CCRs_20", "CCRs_30", "CCRs_40", "CCRs_50", "CCRm_50_20", "CCRb_50_d2", "CCRb_50_d6",
+# the first ten scenes, on a road that climbs 2.5 to 6 percent. kept to reproduce the old numbers
+HILL = ["CCRs_20", "CCRs_30", "CCRs_40", "CCRs_50", "CCRm_50_20", "CCRb_50_d2", "CCRb_50_d6",
              "FP_none", "FP_adjacent", "FP_follow"]
 COVERAGE = ["PED_cross_20", "PED_cross_30", "PED_cross_40", "PED_cross_60", "FP_ped_side", "FP_between_cars",
             "CUTIN_far", "CUTIN_near", "FP_cutin_faster", "CURVE_stop_40", "CURVE_stop_50", "FP_curve_left",
             "FP_curve_right"]
-# the earlier scenes that fit on the 120 m of level road
-FLAT = [name + "_flat" for name in SCENARIOS if name != "CCRm_50_20"]
+# the same ten on level road, which r152 asks for
+BASELINE = [name + "_flat" for name in HILL]
 # run these with the server at epic quality, with the plain three as the clear weather reference
 WEATHER = [name + suffix for name in ("CCRs_50_flat", "PED_cross_30", "FP_none_flat")
            for suffix in ("", "_rain", "_fog", "_night", "_low_sun")]
-SETS = dict(baseline=SCENARIOS, coverage=COVERAGE, flat=FLAT, weather=WEATHER)
+SETS = dict(baseline=BASELINE, hill=HILL, coverage=COVERAGE, weather=WEATHER)
 LAUNCH_TIMEOUT_S = 150
 
 

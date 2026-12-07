@@ -18,7 +18,7 @@ RMWS = {
     "zenoh": dict(env={"RMW_IMPLEMENTATION": "rmw_zenoh_cpp"}, router=True),
 }
 QOS = {"be1": ("best_effort", 1), "be5": ("best_effort", 5), "rel1": ("reliable", 1), "rel10": ("reliable", 10)}
-SCENARIOS = ["CCRs_50", "CCRb_50_d2", "CCRb_50_d6"]
+SCENARIOS = ["CCRs_50_flat", "CCRb_50_d2_flat", "CCRb_50_d6_flat"]
 
 
 def burn_cpu():

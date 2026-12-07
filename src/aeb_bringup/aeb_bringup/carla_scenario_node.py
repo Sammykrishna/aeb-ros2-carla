@@ -259,22 +259,12 @@ def draw_view(world: carla.World, ego: carla.Actor, node: "ScenarioNode", gap_m:
         carla.Rotation(pitch=-14.0, yaw=tf.rotation.yaw - 8.0)))
 
     color = carla.Color(*STATE_COLORS.get(node.aeb_state, (255, 255, 255)))
+    seen = node.perceived_range_m is not None and time.monotonic() - node.perceived_at_s < 0.3
     text = (f"AEB {node.aeb_state}   brake {node.brake:.2f}   need {node.a_req_mps2:.1f} m/s2   "
-            f"{ego.get_velocity().length() * 3.6:.0f} km/h   gap {gap_m:.1f} m")
-    life_s = 2 * DT_S
-    world.debug.draw_string(carla.Location(loc.x, loc.y, loc.z + 3.0), text, color=color, life_time=life_s)
-
-    front_m = ego.bounding_box.location.x + ego.bounding_box.extent.x
-
-    def draw_range(dist_m: float, height_m: float, line_color: carla.Color):
-        start = carla.Location(loc.x + fwd.x * front_m, loc.y + fwd.y * front_m, loc.z + height_m)
-        end = carla.Location(start.x + fwd.x * dist_m, start.y + fwd.y * dist_m, start.z)
-        world.debug.draw_line(start, end, thickness=0.08, color=line_color, life_time=life_s)
-        world.debug.draw_point(end, size=0.15, color=line_color, life_time=life_s)
-
-    draw_range(gap_m, 1.3, carla.Color(0, 255, 0))
-    if node.perceived_range_m is not None and time.monotonic() - node.perceived_at_s < 0.3:
-        draw_range(node.perceived_range_m, 0.9, carla.Color(255, 0, 0))
+            f"{ego.get_velocity().length() * 3.6:.0f} km/h   gap {gap_m:.1f} m   "
+            f"sees {f'{node.perceived_range_m:.1f} m' if seen else 'nothing'}")
+    # anything drawn in front of the ego car shows up in its camera and blinds the detector, so only the label above the roof
+    world.debug.draw_string(carla.Location(loc.x, loc.y, loc.z + 3.0), text, color=color, life_time=2 * DT_S)
 
 
 def lidar_to_pts_ros(raw: bytes) -> np.ndarray:

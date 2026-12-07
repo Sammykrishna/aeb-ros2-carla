@@ -18,6 +18,8 @@ class FusionNode(Node):
         self.declare_parameter("box_shrink", 1.0)
         self.declare_parameter("min_points", 2)
         self.declare_parameter("depth_window_m", 0.5)
+        # 0.2 m above a level road under a lidar mounted 1.8 m up
+        self.declare_parameter("min_z_m", -1.6)
         self.declare_parameter("slop_s", 0.05)
         self.K: np.ndarray | None = None
         qos = declare_stream_qos(self)
@@ -49,7 +51,8 @@ class FusionNode(Node):
             xyz_m = nearest_cluster_xyz(pts_lidar, u_px, v_px, in_front, box_px,
                                         self.get_parameter("box_shrink").value,
                                         self.get_parameter("min_points").value,
-                                        self.get_parameter("depth_window_m").value)
+                                        self.get_parameter("depth_window_m").value,
+                                        self.get_parameter("min_z_m").value)
             if xyz_m is None:
                 continue
             obj = Detection3D(header=cloud.header, results=det.results)

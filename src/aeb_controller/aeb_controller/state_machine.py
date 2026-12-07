@@ -14,14 +14,14 @@ class AebState(str, Enum):
 
 @dataclass
 class AebParams:
-    max_decel_mps2: float = 4.5
+    max_decel_mps2: float = 4.05
     warn_ratio: float = 0.3
     partial_ratio: float = 0.65
     full_ratio: float = 0.9
     min_partial_brake: float = 0.2
     full_brake: float = 1.0
-    brake_gain_mps2: float = 3.83
-    brake_offset_mps2: float = 0.67
+    brake_gain_mps2: float = 4.02
+    brake_offset_mps2: float = 0.03
     partial_decel_margin: float = 1.1
     brake_decay_per_s: float = 0.6
     latency_s: float = 0.2
@@ -37,6 +37,8 @@ class AebParams:
     release_s: float = 1.0
     min_closing_speed_mps: float = 0.5
     max_closing_excess_mps: float = 1.0
+    young_track_s: float = 0.3
+    young_closing_excess_mps: float = 0.0
     min_dwell_s: float = 0.4
     stopped_speed_mps: float = 0.1
     stopped_target_mps: float = 1.0
@@ -88,6 +90,7 @@ class AebStateMachine:
         self.target_decel_mps2 = 0.0
         self.decel_since_s: float | None = None
         self.low_since_s: float | None = None
+        self.track_since_s: float | None = None
         self.full_low_since_s: float | None = None
         self.wanted_since_s: dict[int, float] = {}
         self.prev_step_s = 0.0
@@ -156,6 +159,13 @@ class AebStateMachine:
     def step(self, now_s: float, ego_speed_mps: float, range_m: float | None, closing_mps: float,
              target_decel_mps2: float = 0.0) -> tuple[AebState, float, float, float]:
         p = self.p
+        if range_m is None:
+            self.track_since_s = None
+        elif self.track_since_s is None:
+            self.track_since_s = now_s
+        # the slope of a young track is the least certain, and a few tenths of a metre of range bias fakes a metre per second
+        if self.track_since_s is not None and now_s - self.track_since_s < p.young_track_s:
+            closing_mps = min(closing_mps, ego_speed_mps + p.young_closing_excess_mps)
         ttc_s = compute_ttc(range_m, closing_mps, p.min_closing_speed_mps)
         dt_s, self.prev_step_s = now_s - self.prev_step_s, now_s
 

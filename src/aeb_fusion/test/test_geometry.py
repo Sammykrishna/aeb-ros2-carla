@@ -25,9 +25,9 @@ def test_point_behind_camera_is_not_in_front():
 BOX_PX = (480.0, 270.0, 200.0, 200.0)
 
 
-def fuse(pts_lidar: np.ndarray, shrink: float = 1.0, min_points: int = 2) -> np.ndarray | None:
+def fuse(pts_lidar: np.ndarray, shrink: float = 1.0, min_points: int = 2, min_z_m: float = -np.inf) -> np.ndarray | None:
     u_px, v_px, in_front = project_to_image(pts_lidar, CAM_IN_LIDAR_M, K)
-    return nearest_cluster_xyz(pts_lidar, u_px, v_px, in_front, BOX_PX, shrink, min_points)
+    return nearest_cluster_xyz(pts_lidar, u_px, v_px, in_front, BOX_PX, shrink, min_points, min_z_m=min_z_m)
 
 
 def test_range_is_the_nearest_return_and_ignores_points_outside_the_box():
@@ -57,3 +57,15 @@ def test_shrink_excludes_points_near_the_box_edge():
     pts_lidar = np.array([[x_lidar_m + 1.5, y_lidar_m, -0.2]] * 3)
     assert fuse(pts_lidar, shrink=1.0) is not None
     assert fuse(pts_lidar, shrink=0.5) is None
+
+
+def test_road_returns_nearer_than_the_car_are_ignored():
+    # a ring of road returns at 33 m inside the box of a car whose rear is at 34 m
+    pts_lidar = np.array([[33.0, 0.2, -1.8], [33.0, -0.3, -1.8], [34.0, 0.0, -1.0], [34.1, 0.2, -0.9]])
+    assert np.isclose(fuse(pts_lidar)[0], 33.0)
+    assert np.isclose(fuse(pts_lidar, min_z_m=-1.6)[0], 34.0)
+
+
+def test_a_box_with_only_road_returns_gives_no_range():
+    pts_lidar = np.array([[58.0, 0.0, -1.8], [61.0, 0.3, -1.75]])
+    assert fuse(pts_lidar, min_z_m=-1.6) is None

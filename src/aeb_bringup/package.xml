@@ -14,6 +14,7 @@
   <depend>launch_testing_ros</depend>
   <depend>vision_msgs</depend>
 
+  <test_depend>aeb_controller</test_depend>
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
