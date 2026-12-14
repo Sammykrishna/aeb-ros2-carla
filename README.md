@@ -16,7 +16,7 @@ Each clip is one real run (seed 0) on level road, recorded from a chase camera. 
 </tr>
 <tr>
 <td><img src="docs/media/chase_CCRb_50_d6_flat.gif" alt="Lead car braking hard"><br>Lead braking at 6 m/s2 from 12 m. Not avoidable, hits at 29 km/h.</td>
-<td><img src="docs/media/chase_PED_cross_20.gif" alt="Pedestrian crossing"><br>Child crossing at 20 km/h. Stops 0.35 m short. Faster ones still fail.</td>
+<td><img src="docs/media/chase_PED_cross_20.gif" alt="Pedestrian crossing"><br>Child crossing at 20 km/h. Stops 0.35 m short. 30 and 40 km/h now work too, 60 does not.</td>
 <td><img src="docs/media/chase_FP_adjacent_flat.gif" alt="Car in the next lane"><br>Stopped car in the next lane. The right answer is to do nothing.</td>
 </tr>
 </table>
@@ -115,15 +115,16 @@ I added pedestrians, cut-ins, curves and weather, with a [plan](docs/coverage_pl
 | Scene | Pass mark | Result |
 |---|---|---|
 | Child crosses at 20 km/h | no impact | pass, 10 of 10 |
-| Child crosses at 30, 40, 60 km/h | no impact at 30, up to 25 km/h at 40, up to 45 km/h at 60 | fail, median impacts 13, 26 and 48 km/h |
+| Child crosses at 30 and 40 km/h | no impact at 30, up to 25 km/h at 40 | pass, 20 of 20 clean at 30, worst impact 21 km/h at 40 |
+| Child crosses at 60 km/h | up to 45 km/h | fail, median impact 47 km/h |
 | Standing pedestrian beside the path, between parked cars, faster car merging | never brakes | pass |
 | Car cuts in at 4 s to collision | at least 90% avoided | pass, 10 of 10 |
-| Car cuts in at 3 s to collision | at least 90% avoided | fail, hit in all 10 |
+| Car cuts in at 3 s to collision | no mark | avoided in 10 of 10 |
 | Parked car on a bend, 40 km/h | no impact | pass, 20 of 20 |
 | Parked car on a bend, 50 km/h | no impact above 25 km/h | pass, 20 of 20 avoided |
 | Parked car in the next lane on a bend, either side | never brakes | pass, no brake in 40 runs |
 
-The bends were the first to go, once the controller followed a predicted path instead of a straight strip. What remains is a crossing child, who counts as on the path only in the last second, and the close cut-in, which my own model had called avoidable because it assumed the braking of the hill. [coverage_report.md](docs/coverage_report.md) has the details.
+The bends went first, once the controller followed a predicted path instead of a straight strip. A crossing child is now judged by where they will be when the car arrives, which fixed 30 and 40 km/h and the close cut-in ([pedestrian_prediction.md](docs/pedestrian_prediction.md)). The 60 km/h child stays failed, since the car first sees them steadily at 14 m. [coverage_report.md](docs/coverage_report.md) has the details of the earlier run, from before the pedestrian change, and the 20 seed pedestrian numbers are in the pedestrian document.
 
 Weather only changes what the camera sees. These runs used Epic quality and predate the brake map refit, so I would treat the pattern and not the numbers as current. Rain and low sun passed but saw the car later, night crashed in 2 of 10 runs, and in fog the car first appeared at 20 to 28 m and all 10 crashed. The empty road never produced a false brake ([weather_report.md](docs/weather_report.md)).
 
@@ -172,7 +173,7 @@ ros2 launch aeb_bringup aeb.launch.py scenario:=CCRs_50_flat seed:=0
 /usr/bin/python3 scripts/make_charts.py release_fix first_brakes brake_map ground_points path_selection
 ```
 
-The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 110 tests.
+The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 119 tests.
 
 ```bash
 python -m pytest -q src/aeb_controller/test/test_state_machine.py src/aeb_controller/test/test_tracking.py \
@@ -199,6 +200,6 @@ docs/                 reports, write-ups for each fix, prior_work.md, coverage_p
 
 ## What comes next
 
-The wider tests set the order, and the bends are done. Next are the pedestrians and cut-ins, which the controller should judge by where they are heading, using the object's sideways motion, with every change judged on new seeds and the quiet scenes still quiet. The bend selection needs a sturdier curvature, with the lateral position taken from the centre of the camera box and a smoothed or lane based curvature. After that come a faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the best lead, a ground plane fit for sloped roads, rerunning the weather and middleware sweeps on the current setup, and the open question of why Fast DDS best effort drops so much.
+The wider tests set the order, and the bends and the pedestrians are done. The bend selection needs a sturdier curvature, with the lateral position taken from the centre of the camera box and a smoothed or lane based curvature. After that come a faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the best lead, a ground plane fit for sloped roads, rerunning the weather and middleware sweeps on the current setup, and the open question of why Fast DDS best effort drops so much.
 
 Licensed under Apache 2.0.
