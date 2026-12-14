@@ -24,8 +24,8 @@ FP_between_cars: {min_pass_rate: 1.0}
 CUTIN_far: {min_pass_rate: 0.9}
 CUTIN_near: {min_pass_rate: 0.9}
 FP_cutin_faster: {min_pass_rate: 1.0}
-CURVE_stop_40: {max_impact_kmh: 0}
-CURVE_stop_50: {max_impact_kmh: 25}
+CURVE_stop_40: {max_impact_kmh: 0, max_first_brake_ttc_s: 3.0}
+CURVE_stop_50: {max_impact_kmh: 25, max_first_brake_ttc_s: 3.5}
 FP_curve_left: {min_pass_rate: 1.0}
 FP_curve_right: {min_pass_rate: 1.0}
 # the baseline, on level road. the early braking limits follow the same rule as above, recomputed for the

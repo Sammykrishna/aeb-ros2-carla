@@ -381,6 +381,8 @@ class ScenarioNode(Node):
         odom = Odometry()
         odom.header.stamp, odom.header.frame_id = stamp, "odom"
         odom.twist.twist.linear.x = float(ego.get_velocity().length())
+        # carla is left handed, so a right turn is a positive yaw rate there
+        odom.twist.twist.angular.z = -math.radians(ego.get_angular_velocity().z)
 
         self.frames_sent += 1
         self.pub_img.publish(img_msg)

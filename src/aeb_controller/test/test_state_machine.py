@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from aeb_controller.state_machine import (AebParams, AebState, AebStateMachine, compute_ttc, lead_range_m,
-                                          required_decel_mps2)
+                                          path_curvature_1pm, required_decel_mps2)
 
 P = AebParams()
 V50 = 50 / 3.6
@@ -242,3 +242,39 @@ def test_losing_the_track_makes_the_next_one_young_again():
     sm.step(1.1, 5.6, None, 0.0)
     _, _, ttc_s, _ = sm.step(1.2, 5.6, 40.0, 5.6 + P.max_closing_excess_mps)
     assert ttc_s == pytest.approx(40.0 / 5.6)
+
+
+BEND_RADIUS_M = 147.0
+
+
+def point_on_bend(arc_m: float, outward_m: float = 0.0, left: bool = True) -> np.ndarray:
+    angle_rad = arc_m / BEND_RADIUS_M
+    radius_m = BEND_RADIUS_M + outward_m
+    x_m, y_m = radius_m * np.sin(angle_rad), BEND_RADIUS_M - radius_m * np.cos(angle_rad)
+    return np.array([[x_m, y_m if left else -y_m]])
+
+
+@pytest.mark.parametrize("left", [True, False])
+def test_a_car_on_a_bend_is_on_the_path_only_when_the_path_follows_the_bend(left):
+    curvature = (1.0 if left else -1.0) / BEND_RADIUS_M
+    on_arc = point_on_bend(57.0, left=left)
+    assert lead_range_m(on_arc) is None
+    assert lead_range_m(on_arc, curvature_1pm=curvature) == pytest.approx(on_arc[0, 0])
+
+
+@pytest.mark.parametrize("left", [True, False])
+@pytest.mark.parametrize("outward_m", [-3.0, 3.0])
+def test_a_car_in_the_next_lane_on_a_bend_is_not_on_the_path(left, outward_m):
+    curvature = (1.0 if left else -1.0) / BEND_RADIUS_M
+    assert lead_range_m(point_on_bend(40.0, outward_m, left), curvature_1pm=curvature) is None
+
+
+def test_the_straight_strip_is_unchanged_without_curvature():
+    pts_xy_m = np.array([[30.0, 0.5], [12.0, 3.0], [18.0, -1.0], [-5.0, 0.0]])
+    assert lead_range_m(pts_xy_m, curvature_1pm=0.0) == lead_range_m(pts_xy_m) == 18.0
+
+
+def test_curvature_follows_the_yaw_rate_and_ignores_a_car_that_barely_moves():
+    assert path_curvature_1pm(0.1, 14.0) == pytest.approx(0.1 / 14.0)
+    assert path_curvature_1pm(-0.1, 14.0) < 0.0
+    assert path_curvature_1pm(0.1, 1.9) == 0.0

@@ -57,8 +57,21 @@ def compute_ttc(range_m: float | None, closing_mps: float, min_closing_mps: floa
     return max(range_m, 0.0) / closing_mps
 
 
-def lead_range_m(pts_xy_m: np.ndarray, half_width_m: float = 1.5) -> float | None:
-    ahead_x_m = pts_xy_m[(pts_xy_m[:, 0] > 0.0) & (np.abs(pts_xy_m[:, 1]) < half_width_m), 0]
+def path_curvature_1pm(yaw_rate_rps: float, speed_mps: float, min_speed_mps: float = 2.0) -> float:
+    # the ratio means nothing when the car barely moves, so fall back to a straight path
+    return yaw_rate_rps / speed_mps if speed_mps >= min_speed_mps else 0.0
+
+
+def path_offset_m(pts_xy_m: np.ndarray, curvature_1pm: float) -> np.ndarray:
+    if curvature_1pm == 0.0:
+        return np.abs(pts_xy_m[:, 1])
+    radius_m = 1.0 / curvature_1pm
+    return np.abs(np.hypot(pts_xy_m[:, 0], pts_xy_m[:, 1] - radius_m) - abs(radius_m))
+
+
+def lead_range_m(pts_xy_m: np.ndarray, half_width_m: float = 1.5, curvature_1pm: float = 0.0) -> float | None:
+    on_path = (pts_xy_m[:, 0] > 0.0) & (path_offset_m(pts_xy_m, curvature_1pm) < half_width_m)
+    ahead_x_m = pts_xy_m[on_path, 0]
     return float(ahead_x_m.min()) if ahead_x_m.size else None
 
 

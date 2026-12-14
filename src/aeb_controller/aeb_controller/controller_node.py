@@ -11,7 +11,7 @@ from rclpy.time import Time
 from std_msgs.msg import Float32, String
 from vision_msgs.msg import Detection3DArray
 
-from .state_machine import AebParams, AebStateMachine, lead_range_m
+from .state_machine import AebParams, AebStateMachine, lead_range_m, path_curvature_1pm
 from .tracking import RangeTracker
 
 CMD_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
@@ -29,6 +29,7 @@ class AebController(Node):
         self.declare_parameter("track_window_s", 1.0)
         self.stream_qos = declare_stream_qos(self)
         self.ego_speed_mps = 0.0
+        self.yaw_rate_rps = 0.0
 
     def on_configure(self, state: State) -> TransitionCallbackReturn:
         params = AebParams(**{name: self.get_parameter(name).value for name in asdict(AebParams())})
@@ -66,11 +67,12 @@ class AebController(Node):
 
     def _on_odom(self, msg: Odometry):
         self.ego_speed_mps = math.hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)
+        self.yaw_rate_rps = msg.twist.twist.angular.z
 
     def _on_objects(self, msg: Detection3DArray):
         pts_xy_m = np.array([[d.bbox.center.position.x, d.bbox.center.position.y]
                              for d in msg.detections]).reshape(-1, 2)
-        range_m = lead_range_m(pts_xy_m)
+        range_m = lead_range_m(pts_xy_m, curvature_1pm=path_curvature_1pm(self.yaw_rate_rps, self.ego_speed_mps))
         if range_m is None:
             return
         # message time, not arrival time: queueing jitter at 14 m/s closing looks like metres of range noise
