@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from aeb_controller.tracking import RangeTracker
+from aeb_controller.tracking import ObjectTracks, RangeTracker
 
 DT_S = 0.05
 
@@ -59,3 +59,39 @@ def test_range_jump_resets_track():
     now_s = feed(tracker, 50.0 - 10.0 * np.arange(0, 1.0, DT_S))
     tracker.update(now_s + DT_S, 12.0)
     assert len(tracker.t_s) == 1
+
+
+def walk_in(tracks: ObjectTracks, start_s: float, secs: float, with_car: bool = False, dt_s: float = DT_S):
+    for t_s in np.arange(start_s, start_s + secs, dt_s):
+        pts = [[30.0 - 8.3 * t_s, -4.0 + 1.4 * t_s]]
+        if with_car:
+            pts.append([45.0 - 8.3 * t_s, 3.5])
+        tracks.update(t_s, np.array(pts))
+    return t_s
+
+
+def test_object_tracks_estimate_the_range_and_lateral_rates_of_each_object():
+    tracks = ObjectTracks()
+    now_s = walk_in(tracks, 0.0, 0.6, with_car=True)
+    est = tracks.estimates(now_s)
+    assert len(est) == 2
+    walker = est[np.argmin(est[:, 0])]
+    assert walker[2] == pytest.approx(-8.3, abs=0.1) and walker[3] == pytest.approx(1.4, abs=0.1)
+    assert walker[0] == pytest.approx(30.0 - 8.3 * now_s, abs=0.1)
+    assert est[np.argmax(est[:, 0]), 3] == pytest.approx(0.0, abs=0.05)
+
+
+def test_object_tracks_need_enough_samples_over_enough_time():
+    tracks = ObjectTracks()
+    now_s = walk_in(tracks, 0.0, 0.12)
+    assert len(tracks.estimates(now_s)) == 0
+
+
+def test_object_tracks_survive_a_gap_in_detections_and_drop_an_object_that_is_gone():
+    tracks = ObjectTracks()
+    walk_in(tracks, 0.0, 0.4)
+    walk_in(tracks, 0.9, 0.4)
+    assert len(tracks.tracks) == 1
+    assert len(tracks.estimates(1.3)) == 1
+    tracks.update(3.0, np.array([[10.0, 0.0]]))
+    assert len(tracks.tracks) == 1 and tracks.tracks[0]["x"][0] == 10.0

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from aeb_controller.state_machine import (AebParams, AebState, AebStateMachine, compute_ttc, lead_range_m,
-                                          path_curvature_1pm, required_decel_mps2)
+                                          crossing_range_m, path_curvature_1pm, required_decel_mps2)
 
 P = AebParams()
 V50 = 50 / 3.6
@@ -278,3 +278,34 @@ def test_curvature_follows_the_yaw_rate_and_ignores_a_car_that_barely_moves():
     assert path_curvature_1pm(0.1, 14.0) == pytest.approx(0.1 / 14.0)
     assert path_curvature_1pm(-0.1, 14.0) < 0.0
     assert path_curvature_1pm(0.1, 1.9) == 0.0
+
+
+def track(x_m: float, lat_m: float, vx_mps: float, vlat_mps: float) -> np.ndarray:
+    return np.array([[x_m, lat_m, vx_mps, vlat_mps]])
+
+
+def test_an_object_beside_the_path_that_does_not_move_is_not_a_crossing_threat():
+    assert crossing_range_m(track(20.0, 3.0, -8.3, 0.0), 8.3) is None
+
+
+def test_a_walker_who_will_be_on_the_path_when_the_car_arrives_is_a_threat():
+    assert crossing_range_m(track(20.0, -4.0, -8.3, 1.4), 8.3) == pytest.approx((20.0, 8.3))
+
+
+def test_a_walker_who_will_have_passed_the_path_before_the_car_arrives_is_not_a_threat():
+    assert crossing_range_m(track(28.0, -3.0, -8.3, 1.4), 8.3) is None
+
+
+def test_a_lateral_speed_below_the_minimum_counts_as_zero():
+    assert crossing_range_m(track(20.0, -3.0, -8.3, 0.3), 8.3) is None
+
+
+def test_an_object_standing_on_the_path_is_a_threat_and_one_pulling_away_is_not():
+    assert crossing_range_m(track(20.0, 0.3, -8.3, 0.0), 8.3) is not None
+    assert crossing_range_m(track(20.0, 0.0, 3.0, 0.0), 8.3) is None
+
+
+def test_crossing_threats_beyond_the_range_limit_are_ignored_and_the_nearest_one_wins():
+    tracks = np.vstack([track(35.0, -4.0, -8.3, 1.4), track(24.0, -3.5, -8.3, 1.4), track(18.0, -3.0, -8.3, 1.4)])
+    assert crossing_range_m(tracks, 8.3)[0] == 18.0
+    assert crossing_range_m(tracks[:1], 8.3) is None

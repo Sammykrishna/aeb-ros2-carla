@@ -62,17 +62,40 @@ def path_curvature_1pm(yaw_rate_rps: float, speed_mps: float, min_speed_mps: flo
     return yaw_rate_rps / speed_mps if speed_mps >= min_speed_mps else 0.0
 
 
-def path_offset_m(pts_xy_m: np.ndarray, curvature_1pm: float) -> np.ndarray:
+def path_lateral_m(pts_xy_m: np.ndarray, curvature_1pm: float) -> np.ndarray:
+    # signed distance from the predicted arc, positive to the left
     if curvature_1pm == 0.0:
-        return np.abs(pts_xy_m[:, 1])
+        return pts_xy_m[:, 1]
     radius_m = 1.0 / curvature_1pm
-    return np.abs(np.hypot(pts_xy_m[:, 0], pts_xy_m[:, 1] - radius_m) - abs(radius_m))
+    return np.sign(radius_m) * (abs(radius_m) - np.hypot(pts_xy_m[:, 0], pts_xy_m[:, 1] - radius_m))
+
+
+def path_offset_m(pts_xy_m: np.ndarray, curvature_1pm: float) -> np.ndarray:
+    return np.abs(path_lateral_m(pts_xy_m, curvature_1pm))
 
 
 def lead_range_m(pts_xy_m: np.ndarray, half_width_m: float = 1.5, curvature_1pm: float = 0.0) -> float | None:
     on_path = (pts_xy_m[:, 0] > 0.0) & (path_offset_m(pts_xy_m, curvature_1pm) < half_width_m)
     ahead_x_m = pts_xy_m[on_path, 0]
     return float(ahead_x_m.min()) if ahead_x_m.size else None
+
+
+def crossing_range_m(tracks: np.ndarray, ego_speed_mps: float, half_width_m: float = 1.5,
+                     min_lateral_speed_mps: float = 0.5, horizon_s: float = 5.0,
+                     max_range_m: float = 30.0) -> tuple[float, float] | None:
+    # tracks are rows of range ahead, lateral offset from the path, and their rates. an object that will be on the
+    # path when the car reaches it counts, even if it is still beside it. returns the nearest one's range and closing speed
+    if not len(tracks):
+        return None
+    x_m, lat_m, vx_mps, vlat_mps = tracks.T
+    closing_mps = np.clip(-vx_mps, 0.0, ego_speed_mps + 1.0)
+    arrive_s = x_m / np.maximum(closing_mps, 0.1)
+    lat_speed_mps = np.where(np.abs(vlat_mps) >= min_lateral_speed_mps, vlat_mps, 0.0)
+    on_path = (x_m > 0.0) & (x_m < max_range_m) & (closing_mps > 0.5) & (arrive_s < horizon_s) & (np.abs(lat_m + lat_speed_mps * arrive_s) < half_width_m)
+    if not on_path.any():
+        return None
+    nearest = np.flatnonzero(on_path)[np.argmin(x_m[on_path])]
+    return float(x_m[nearest]), float(closing_mps[nearest])
 
 
 def required_decel_mps2(range_m: float, closing_mps: float, ego_speed_mps: float,

@@ -11,8 +11,9 @@ from rclpy.time import Time
 from std_msgs.msg import Float32, String
 from vision_msgs.msg import Detection3DArray
 
-from .state_machine import AebParams, AebStateMachine, lead_range_m, path_curvature_1pm
-from .tracking import RangeTracker
+from .state_machine import (AebParams, AebStateMachine, crossing_range_m, lead_range_m, path_curvature_1pm,
+                            path_lateral_m)
+from .tracking import ObjectTracks, RangeTracker
 
 CMD_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
                      history=HistoryPolicy.KEEP_LAST, depth=1)
@@ -36,6 +37,7 @@ class AebController(Node):
         self.sm = AebStateMachine(params)
         self.tracker = RangeTracker(window_s=self.get_parameter("track_window_s").value,
                                     stale_s=self.get_parameter("object_timeout_s").value)
+        self.objects = ObjectTracks()
         self.pubs = [self.create_lifecycle_publisher(Float32, "/aeb/brake_cmd", CMD_QOS),
                      self.create_lifecycle_publisher(String, "/aeb/state", CMD_QOS),
                      self.create_lifecycle_publisher(Float32, "/aeb/ttc", CMD_QOS),
@@ -47,6 +49,7 @@ class AebController(Node):
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self.sm.reset()
         self.tracker.reset()
+        self.objects.reset()
         self.timer = self.create_timer(1.0 / self.get_parameter("rate_hz").value, self._tick)
         return super().on_activate(state)
 
@@ -72,16 +75,22 @@ class AebController(Node):
     def _on_objects(self, msg: Detection3DArray):
         pts_xy_m = np.array([[d.bbox.center.position.x, d.bbox.center.position.y]
                              for d in msg.detections]).reshape(-1, 2)
-        range_m = lead_range_m(pts_xy_m, curvature_1pm=path_curvature_1pm(self.yaw_rate_rps, self.ego_speed_mps))
+        curvature_1pm = path_curvature_1pm(self.yaw_rate_rps, self.ego_speed_mps)
+        # message time, not arrival time: queueing jitter at 14 m/s closing looks like metres of range noise
+        stamp_s = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        self.objects.update(stamp_s, np.c_[pts_xy_m[:, 0], path_lateral_m(pts_xy_m, curvature_1pm)])
+        range_m = lead_range_m(pts_xy_m, curvature_1pm=curvature_1pm)
         if range_m is None:
             return
-        # message time, not arrival time: queueing jitter at 14 m/s closing looks like metres of range noise
-        self.tracker.update(Time.from_msg(msg.header.stamp).nanoseconds * 1e-9, range_m)
+        self.tracker.update(stamp_s, range_m)
 
     def _tick(self):
         now_s = self._now_s()
         estimate = self.tracker.estimate(now_s)
         range_m, closing_mps, closing_accel_mps2 = estimate if estimate else (None, 0.0, 0.0)
+        crossing = crossing_range_m(self.objects.estimates(now_s), self.ego_speed_mps)
+        if crossing and (range_m is None or crossing[0] < range_m):
+            range_m, closing_mps, closing_accel_mps2 = *crossing, 0.0
         target_decel_mps2 = float(np.clip(closing_accel_mps2, 0.0, MAX_TARGET_DECEL_MPS2))
         state, brake, ttc_s, a_req_mps2 = self.sm.step(now_s, self.ego_speed_mps, range_m, closing_mps,
                                                        target_decel_mps2)

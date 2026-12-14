@@ -38,3 +38,42 @@ class RangeTracker:
         range_accel_mps2 = 2.0 * coef[0] if deg == 2 else 0.0
         # extrapolate to now: the measurement is older than the tick by the pipeline latency
         return float(np.polyval(coef, dt_s)), float(-np.polyval(np.polyder(coef), dt_s)), float(-range_accel_mps2)
+
+
+class ObjectTracks:
+    def __init__(self, window_s: float = 1.0, stale_s: float = 0.6, gate_m: float = 2.5, min_samples: int = 4,
+                 min_span_s: float = 0.2):
+        self.window_s, self.stale_s, self.gate_m = window_s, stale_s, gate_m
+        self.min_samples, self.min_span_s = min_samples, min_span_s
+        self.tracks: list[dict[str, deque]] = []
+
+    def reset(self):
+        self.tracks.clear()
+
+    def update(self, t_s: float, pts_m: np.ndarray):
+        self.tracks = [tr for tr in self.tracks if t_s - tr["t"][-1] <= self.stale_s]
+        free = [tr for tr in self.tracks if t_s > tr["t"][-1]]
+        for x_m, lat_m in pts_m[np.argsort(pts_m[:, 0])] if len(pts_m) else []:
+            dist_m = [np.hypot(x_m - tr["x"][-1], lat_m - tr["lat"][-1]) for tr in free]
+            if dist_m and min(dist_m) <= self.gate_m:
+                track = free.pop(int(np.argmin(dist_m)))
+            else:
+                track = dict(t=deque(), x=deque(), lat=deque())
+                self.tracks.append(track)
+            track["t"].append(t_s)
+            track["x"].append(float(x_m))
+            track["lat"].append(float(lat_m))
+            while t_s - track["t"][0] > self.window_s:
+                for series in track.values():
+                    series.popleft()
+
+    def estimates(self, now_s: float) -> np.ndarray:
+        rows = []
+        for tr in self.tracks:
+            t_s = np.array(tr["t"]) - tr["t"][-1]
+            if len(t_s) < self.min_samples or -t_s[0] < self.min_span_s or now_s - tr["t"][-1] > self.stale_s:
+                continue
+            dt_s = now_s - tr["t"][-1]
+            (vx, x0), (vlat, lat0) = np.polyfit(t_s, np.array(tr["x"]), 1), np.polyfit(t_s, np.array(tr["lat"]), 1)
+            rows.append((x0 + vx * dt_s, lat0 + vlat * dt_s, vx, vlat))
+        return np.array(rows).reshape(-1, 4)
