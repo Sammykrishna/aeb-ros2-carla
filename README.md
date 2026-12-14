@@ -21,6 +21,15 @@ Each clip is one real run (seed 0) on level road, recorded from a chase camera. 
 </tr>
 </table>
 
+On a bend the controller follows the path predicted from its yaw rate, so it brakes for the parked car in its lane and ignores the one in the next lane.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/media/chase_CURVE_stop_50.gif" alt="Parked car on a bend"><br>Parked car on a 50 km/h bend. First brake at 36 m, stops 3.2 m short.</td>
+<td width="50%"><img src="docs/media/chase_FP_curve_left.gif" alt="Parked car in the next lane on a bend"><br>Parked car in the next lane on a bend. No brake.</td>
+</tr>
+</table>
+
 ## How it works
 
 ```mermaid
@@ -34,7 +43,7 @@ flowchart LR
     controller -->|brake command| bridge
 ```
 
-`aeb_detector` runs YOLO11s at 960 px and publishes 2D boxes. `aeb_fusion` takes the nearest LiDAR return inside each box, ignoring points less than 0.2 m above the road, and publishes a 3D position. `aeb_controller` is a lifecycle node that tracks the range over the last second, estimates the closing speed and decides what to do. `aeb_bringup` holds the launch file, the scenario definitions, the CARLA bridge, rosbag recording, the regression runner and the launch tests. Safety critical commands use reliable QoS, and the controller goes by message timestamps, not arrival time, because queueing jitter at 14 m/s looks like metres of range noise.
+`aeb_detector` runs YOLO11s at 960 px and publishes 2D boxes. `aeb_fusion` takes the nearest LiDAR return inside each box, ignoring points less than 0.2 m above the road, and publishes a 3D position. `aeb_controller` is a lifecycle node. It keeps the objects within 1.5 m of the path predicted from the ego yaw rate and speed, tracks the range of the nearest over the last second, estimates the closing speed and decides what to do. `aeb_bringup` holds the launch file, the scenario definitions, the CARLA bridge, rosbag recording, the regression runner and the launch tests. Safety critical commands use reliable QoS, and the controller goes by message timestamps, not arrival time, because queueing jitter at 14 m/s looks like metres of range noise.
 
 The controller uses no fixed time to collision thresholds. Every cycle it works out how hard the car would have to brake to stop before the target, allowing for a 0.2 s response delay and a 3 m margin, and divides that by the most the car can deliver, 4.05 m/s2 on level road. Below 30 percent of that it stays idle, from 30 it warns, from 65 it brakes with a pedal level that follows the demand, and from 90 percent held for 0.3 s it brakes fully. Braking states must hold briefly before they are entered, a braking lead only counts once its deceleration estimate is confirmed, and the brake level decays slowly as the demand falls. The brake releases when the threat has gone for a second, unless the car is still rolling toward a stopped object. The closing speed is capped at the ego speed plus 1 m/s, and at the ego speed itself for the first half second of a track.
 
@@ -87,6 +96,10 @@ The hard braking lead cannot be avoided and is judged on mitigation, a median im
 
 ![First brake gap per run for five configurations, with early brakes in orange](docs/media/first_brakes.png)
 
+**On a bend the straight strip chose the wrong cars.** The controller used to look at objects within 1.5 m of a straight line ahead. On a 147 m bend a parked car in the lane is 8 to 13 m off that line when first seen, so the car braked too late, and a car in the next lane is swung into it, so it braked for that every time. The bridge now publishes the yaw rate, and the controller keeps the objects within 1.5 m of the arc predicted from yaw rate and speed. In the simulator both parked car scenes were avoided in 20 of 20 runs, against 5 of 10 and 0 of 10, and the next lane scenes never braked in 40 runs. The margin is thin. Replaying the recordings with the curvature 10 to 15 percent off brings false brakes or a missing brake, and the simulator's yaw rate is exact, so a real one needs more care ([path_selection.md](docs/path_selection.md)).
+
+![A bend seen from above with the predicted path and the straight strip, and how the result changes with the curvature](docs/media/path_selection.png)
+
 **Faster trackers were not worth it.** I screened a shorter window, a two window tracker, a change detector and a multiple model filter on 300 recordings. Only the current tracker never braked early, even with frames missing. The multiple model filter reacts far faster to a hard braking lead and is the most promising lead, but its noise model ignores range jumps of several metres at long range ([prior_work.md](docs/prior_work.md)).
 
 ## Does the middleware matter?
@@ -97,7 +110,7 @@ I swept Fast DDS (shared memory and UDP), Cyclone DDS and Zenoh against four QoS
 
 ## Wider tests
 
-I added pedestrians, cut-ins, curves and weather, with a [plan](docs/coverage_plan.md) written before the controller saw them, 10 runs each. The pedestrian limits follow UN R152.
+I added pedestrians, cut-ins, curves and weather, with a [plan](docs/coverage_plan.md) written before the controller saw them, 10 runs each and 20 for the bends. The pedestrian limits follow UN R152.
 
 | Scene | Pass mark | Result |
 |---|---|---|
@@ -106,11 +119,11 @@ I added pedestrians, cut-ins, curves and weather, with a [plan](docs/coverage_pl
 | Standing pedestrian beside the path, between parked cars, faster car merging | never brakes | pass |
 | Car cuts in at 4 s to collision | at least 90% avoided | pass, 10 of 10 |
 | Car cuts in at 3 s to collision | at least 90% avoided | fail, hit in all 10 |
-| Parked car on a bend, 40 km/h | no impact | fail, 5 of 10 avoided |
-| Parked car on a bend, 50 km/h | no impact above 25 km/h | fail, median 35 km/h |
-| Parked car in the next lane on a bend | never brakes | fail, false brake in all 20 |
+| Parked car on a bend, 40 km/h | no impact | pass, 20 of 20 |
+| Parked car on a bend, 50 km/h | no impact above 25 km/h | pass, 20 of 20 avoided |
+| Parked car in the next lane on a bend, either side | never brakes | pass, no brake in 40 runs |
 
-Most of this comes from one design choice: the controller only looks at objects within 1.5 m of a straight line ahead. A crossing child is not acted on until inside that strip, a parked car on a bend enters it too late, and a car in the next lane on a bend enters it too early. The close cut-in also failed my own expectation, because my model had assumed the braking of the hill. [coverage_report.md](docs/coverage_report.md) has the details.
+The bends were the first to go, once the controller followed a predicted path instead of a straight strip. What remains is a crossing child, who counts as on the path only in the last second, and the close cut-in, which my own model had called avoidable because it assumed the braking of the hill. [coverage_report.md](docs/coverage_report.md) has the details.
 
 Weather only changes what the camera sees. These runs used Epic quality and predate the brake map refit, so I would treat the pattern and not the numbers as current. Rain and low sun passed but saw the car later, night crashed in 2 of 10 runs, and in fog the car first appeared at 20 to 28 m and all 10 crashed. The empty road never produced a false brake ([weather_report.md](docs/weather_report.md)).
 
@@ -118,7 +131,7 @@ Weather only changes what the camera sees. These runs used Epic quality and pred
 
 ## What is still not good
 
-The hard braking lead still collides at about half speed. Counting from when the lead starts braking, the brake command follows at about 620 ms, while a controller handed the true speeds would command at 190 ms. A crash model says a brake reaching the car within 200 ms avoids two thirds of those runs and one after 400 ms avoids none, so more speed probably needs earlier cues than range alone, such as brake lights or radar velocity. The stationary runs stop 3 to 5 m short, partly by design. It is all simulation with one ego car and one map, 30 runs per scene leaves an interval of about 11 points, and I have not tried shadows or oncoming traffic. I have not rechecked my offline controller simulation since the physics fix, so it only screens options. A fixed cut at 0.2 m above the road assumes level ground, and a ground plane fit would be needed on a slope.
+The hard braking lead still collides at about half speed. Counting from when the lead starts braking, the brake command follows at about 620 ms, while a controller handed the true speeds would command at 190 ms. A crash model says a brake reaching the car within 200 ms avoids two thirds of those runs and one after 400 ms avoids none, so more speed probably needs earlier cues than range alone, such as brake lights or radar velocity. The stationary runs stop 3 to 5 m short, partly by design. It is all simulation with one ego car and one map, 30 runs per scene leaves an interval of about 11 points, and I have not tried shadows or oncoming traffic. I have not rechecked my offline controller simulation since the physics fix, so it only screens options. A fixed cut at 0.2 m above the road assumes level ground, and a ground plane fit would be needed on a slope. The bend selection assumes a constant radius, uses the simulator's exact yaw rate and has not met a bend entry, and it tolerates only a few percent of error in the curvature.
 
 ## Running it
 
@@ -156,10 +169,10 @@ To record a clip with the live readout, start the scenario and run the recorder 
 ```bash
 python scripts/record_chase.py clip.mp4 --title "Stopped car ahead" &
 ros2 launch aeb_bringup aeb.launch.py scenario:=CCRs_50_flat seed:=0
-/usr/bin/python3 scripts/make_charts.py release_fix first_brakes brake_map ground_points
+/usr/bin/python3 scripts/make_charts.py release_fix first_brakes brake_map ground_points path_selection
 ```
 
-The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 102 tests.
+The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 110 tests.
 
 ```bash
 python -m pytest -q src/aeb_controller/test/test_state_machine.py src/aeb_controller/test/test_tracking.py \
@@ -168,7 +181,7 @@ python -m pytest -q src/aeb_controller/test/test_state_machine.py src/aeb_contro
   src/aeb_bringup/test/test_scene_math.py src/aeb_common/test/test_qos.py
 ```
 
-Recorded bags are not committed, at about 3 GB per run. `scripts/tracker_screen.py`, `latency_analysis.py`, `ground_replay.py` and `young_track_replay.py` replay them offline, so record with `--bags bags_regression` and keep the simulator idle while they run.
+Recorded bags are not committed, at about 3 GB per run. `scripts/tracker_screen.py`, `latency_analysis.py`, `ground_replay.py` and `young_track_replay.py` and `path_replay.py` replay them offline, so record with `--bags bags_regression` and keep the simulator idle while they run.
 
 ## What is in the repository
 
@@ -186,6 +199,6 @@ docs/                 reports, write-ups for each fix, prior_work.md, coverage_p
 
 ## What comes next
 
-The wider tests set the order. The controller should judge objects by where they are heading and not only where they are, using its own yaw rate on bends and the object's sideways motion for pedestrians and cut-ins, and every change has to be judged on new seeds with the quiet scenes still quiet. After that come a faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the best lead, a ground plane fit for sloped roads, rerunning the weather and middleware sweeps on the current setup, and the open question of why Fast DDS best effort drops so much.
+The wider tests set the order, and the bends are done. Next are the pedestrians and cut-ins, which the controller should judge by where they are heading, using the object's sideways motion, with every change judged on new seeds and the quiet scenes still quiet. The bend selection needs a sturdier curvature, with the lateral position taken from the centre of the camera box and a smoothed or lane based curvature. After that come a faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the best lead, a ground plane fit for sloped roads, rerunning the weather and middleware sweeps on the current setup, and the open question of why Fast DDS best effort drops so much.
 
 Licensed under Apache 2.0.

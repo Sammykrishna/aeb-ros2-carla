@@ -1,6 +1,6 @@
 # The AEB at work, and what changed on the way
 
-Everything here comes from the level road runs after the brake map refit, the road return fix and the young track cap. The clips are single runs with seed 0, and the numbers in each caption are read from that run. For the results over thirty seeds, see [ground_points.md](ground_points.md). The GIFs are small so they load quickly, and each one links to a sharper video.
+Everything here comes from the level road runs after the brake map refit, the road return fix, the young track cap and the path selection on bends. The clips are single runs with seed 0, and the numbers in each caption are read from that run. For the results over thirty seeds, see [ground_points.md](ground_points.md). The GIFs are small so they load quickly, and each one links to a sharper video.
 
 ## Six scenes
 
@@ -40,6 +40,16 @@ At 20 km/h the AEB brakes 4 m from the crossing point and gets no closer than 0.
 
 A car stands still in the next lane. The right behavior is to do nothing, and the controller stays in IDLE with the brake at zero the whole way. [Sharper video](media/chase_FP_adjacent_flat.mp4).
 
+### Parked cars on a bend
+
+![Ego car brakes for a parked car on a 50 km/h bend](media/chase_CURVE_stop_50.gif)
+
+On a bend the straight strip ahead of the car misses a parked car in the lane until it is 16 to 21 m away, which is too late at 50 km/h. The controller now predicts the car's path from its yaw rate and keeps the objects near that path, so the parked car counts from the first sight. The AEB brakes at about 36 m and stops 3.2 m short. [Sharper video](media/chase_CURVE_stop_50.mp4).
+
+![Ego car passes a parked car in the next lane on a bend without braking](media/chase_FP_curve_left.gif)
+
+The same bend with a car parked in the next lane. The road swings that car into the straight strip at 35 m, and the old controller braked for it in every run. On the predicted path it stays 2.6 m clear, and the brake stays at zero. [Sharper video](media/chase_FP_curve_left.mp4).
+
 ## What changed along the way
 
 ### The brake let go too early
@@ -65,6 +75,12 @@ The range comes from the nearest LiDAR point inside the camera box. When the box
 ![First brake gap in five configurations, with the runs that braked earlier than a perfectly measured controller marked](media/first_brakes.png)
 
 Each dot is one run. The grey band is where a controller with perfect measurements would brake first, and orange dots braked earlier. The refitted pedal map alone changes little. The lower 4.05 m/s2 limit brings the early brakes, 18 of 90 runs in these three scenes, and the road cut brings them down to 5, all in the 50 km/h scene. Those came from the tracker fitting a line through its first few samples, where a 0.3 m range step reads as a full metre per second of closing speed. For the first half second of a track, the closing speed may now not exceed the speed of the ego car, and the last column shows no early brakes at all in 90 runs. See [young_track.md](young_track.md).
+
+### Choosing the object on a bend
+
+![A bend seen from above with the predicted path and the straight strip, and how the result changes when the curvature is off](media/path_selection.png)
+
+On the left a parked car in the lane and one in the next lane, against the straight strip and the path predicted from yaw rate. On the right the recordings replayed with the curvature scaled. In the simulator the yaw rate is accurate to a few percent and everything works, but the margin is only about a metre, so a curvature that is 10 to 15 percent off already brings false brakes or a missing brake. See [path_selection.md](path_selection.md).
 
 ## How these were made
 
