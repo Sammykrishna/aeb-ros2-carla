@@ -284,6 +284,64 @@ def first_brakes():
     fig.savefig(f"{OUT}/first_brakes.png", dpi=160)
 
 
+def path_selection():
+    radius_m = 150.0
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(14, 5.2), gridspec_kw=dict(width_ratios=[1.25, 1]))
+
+    def arc_xy(offset_m: float, angles_rad: np.ndarray) -> np.ndarray:
+        return np.c_[(radius_m + offset_m) * np.sin(angles_rad), radius_m - (radius_m + offset_m) * np.cos(angles_rad)]
+
+    def car(arc_m: float, offset_m: float, color: str):
+        angle_rad = arc_m / radius_m
+        centre = arc_xy(offset_m, np.array([angle_rad]))[0]
+        corners = np.array([[-2.25, -0.9], [2.25, -0.9], [2.25, 0.9], [-2.25, 0.9]])
+        rot = np.array([[np.cos(angle_rad), -np.sin(angle_rad)], [np.sin(angle_rad), np.cos(angle_rad)]])
+        ax.add_patch(plt.Polygon(corners @ rot.T + centre, color=color, zorder=4))
+        return centre
+
+    angles = np.linspace(0, 64 / radius_m, 60)
+    ax.fill(np.r_[arc_xy(1.5, angles)[:, 0], arc_xy(-1.5, angles)[::-1, 0]], np.r_[arc_xy(1.5, angles)[:, 1], arc_xy(-1.5, angles)[::-1, 1]],
+            color=BLUE, alpha=0.28, linewidth=0, label="Path predicted from yaw rate, 1.5 m each side")
+    ax.fill([0, 64, 64, 0], [-1.5, -1.5, 1.5, 1.5], facecolor="none", edgecolor=ORANGE, hatch="///", linewidth=0, alpha=0.8,
+            label="Straight strip it replaces")
+    in_lane = car(50.0, 0.0, BLUE)
+    next_lane = car(40.0, 3.5, ORANGE)
+    ax.annotate("Parked car in the lane\nTrue threat. Off the straight strip by 8 to 13 m\nwhen first seen, on the path from the start",
+                in_lane + np.array([0.5, 1.6]), xytext=(3, 8.2), fontsize=9.5, color=INK, arrowprops=dict(arrowstyle="-", color=INK_2))
+    ax.annotate("Parked car in the next lane\nNo threat. Inside the straight strip from 35 m,\n2.6 m clear of the predicted path",
+                next_lane + np.array([0, -1.2]), xytext=(17, -6.8), fontsize=9.5, color=INK, arrowprops=dict(arrowstyle="-", color=INK_2))
+    ax.plot([0], [0], marker=">", color=INK, markersize=9, zorder=5)
+    ax.text(0.8, 1.6, "ego", fontsize=9.5, color=INK_2)
+    ax.set_aspect("equal")
+    ax.set_xlim(-1, 66)
+    ax.set_ylim(-8.5, 18)
+    ax.set_xlabel("Metres ahead")
+    ax.set_ylabel("Metres to the left")
+    ax.legend(loc="upper left", frameon=False, fontsize=9.5)
+    ax.set_title("A 150 m bend seen from above", loc="left", fontsize=11.5, color=INK)
+
+    rows = list(csv.DictReader(open("benchmarks/path_replay.csv")))
+    scales = [float(k.rsplit("_", 1)[1]) for k in rows[0] if k.startswith("first_brake_m_scale_")]
+    col = lambda s: f"first_brake_m_scale_{s}"
+    val = lambda r, s: float(r[col(s)]) if r[col(s)] != "" else np.nan
+    stops = [r for r in rows if r["scene"].startswith("CURVE")]
+    quiet = [r for r in rows if r["scene"].startswith("FP")]
+    plot_scales = [s for s in scales if s > 0.5]
+    false_brakes = [sum(not np.isnan(val(r, s)) for r in quiet) for s in plot_scales]
+    lost = [sum(np.isnan(val(r, s)) or abs(val(r, s) - val(r, 1.0)) > 3.0 for r in stops) for s in plot_scales]
+    ax2.axvspan(0.97, 1.03, color=GREY, alpha=0.4, linewidth=0)
+    ax2.text(1.0, 39, "simulated\nyaw rate\nspread", ha="center", va="top", fontsize=9, color=INK_2)
+    ax2.plot(plot_scales, false_brakes, marker="o", color=ORANGE, linewidth=2.2, label="False brakes in the next lane scenes (of 40 runs)")
+    ax2.plot(plot_scales, lost, marker="s", color=BLUE, linewidth=2.2, label="Parked car runs with no brake or one over 3 m late (of 40)")
+    ax2.set_xlabel("Curvature given to the selection, relative to the true one")
+    ax2.set_ylabel("Runs")
+    ax2.set_ylim(-1, 40)
+    ax2.legend(loc="center right", frameon=False, fontsize=9.5)
+    ax2.set_title("Replaying 80 recorded runs with the curvature scaled", loc="left", fontsize=11.5, color=INK)
+    fig.tight_layout()
+    fig.savefig(f"{OUT}/path_selection.png", dpi=160)
+
+
 def brake_map():
     pedal = np.linspace(0.0, 1.0, 50)
     fig, ax = plt.subplots(figsize=(8.6, 5.2))
@@ -359,7 +417,8 @@ if __name__ == "__main__":
     everything = dict(fusion_by_distance=fusion_by_distance, detector_tradeoff=detector_tradeoff, timelines=timelines,
                       stop_gaps=stop_gaps, regression_gaps=regression_gaps, sweep_load=sweep_load)
     # the recent charts need only the committed benchmarks and the level road runs, so they are picked by name
-    recent = dict(release_fix=release_fix, first_brakes=first_brakes, brake_map=brake_map, ground_points=ground_points)
+    recent = dict(release_fix=release_fix, first_brakes=first_brakes, brake_map=brake_map, ground_points=ground_points,
+                  path_selection=path_selection)
     for name in sys.argv[1:] or everything:
         {**everything, **recent}[name]()
         print("wrote", name)

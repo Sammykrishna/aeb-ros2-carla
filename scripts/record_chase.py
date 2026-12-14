@@ -104,6 +104,7 @@ def main():
             cam.destroy()
         except RuntimeError:
             pass
+        executor.shutdown()
         rclpy.shutdown()
     print(f"{args.out}: {n} frames")
 
