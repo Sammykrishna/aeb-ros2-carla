@@ -37,13 +37,15 @@ flowchart LR
     carla[CARLA 0.9.16] --> bridge[carla_scenario_node]
     bridge -->|camera| detector[yolo_detector]
     bridge -->|LiDAR| fusion[aeb_fusion]
+    bridge -->|LiDAR| clusters[lidar_clusters]
     detector -->|2D boxes| fusion
     fusion -->|3D objects| controller[aeb_controller]
+    clusters -->|LiDAR only objects| controller
     bridge -->|odometry| controller
     controller -->|brake command| bridge
 ```
 
-`aeb_detector` runs YOLO11s at 960 px and publishes 2D boxes. `aeb_fusion` takes the nearest LiDAR return inside each box, ignoring points less than 0.2 m above the road, and publishes a 3D position. `aeb_controller` is a lifecycle node. It keeps the objects within 1.5 m of the path predicted from the ego yaw rate and speed, tracks the range of the nearest over the last second, estimates the closing speed and decides what to do. `aeb_bringup` holds the launch file, the scenario definitions, the CARLA bridge, rosbag recording, the regression runner and the launch tests. Safety critical commands use reliable QoS, and the controller goes by message timestamps, not arrival time, because queueing jitter at 14 m/s looks like metres of range noise.
+`aeb_detector` runs YOLO11s at 960 px and publishes 2D boxes. `aeb_fusion` takes the nearest LiDAR return inside each box, ignoring points less than 0.2 m above the road, and publishes a 3D position. `lidar_clusters` is a second path that needs no camera. It fits the road plane, pools the last 8 frames of points between 0.25 and 2.2 m above it, moves them with the car's own motion, clusters them and reports a cluster only if it has points in the current frame. `aeb_controller` is a lifecycle node. It adds the clusters that no camera object explains to the objects it keeps, and goes on with the clusters alone if the camera stops. It keeps the objects within 1.5 m of the path predicted from the ego yaw rate and speed, tracks the range of the nearest over the last second, estimates the closing speed and decides what to do. `aeb_bringup` holds the launch file, the scenario definitions, the CARLA bridge, rosbag recording, the regression runner and the launch tests. Safety critical commands use reliable QoS, and the controller goes by message timestamps, not arrival time, because queueing jitter at 14 m/s looks like metres of range noise.
 
 The controller uses no fixed time to collision thresholds. Every cycle it works out how hard the car would have to brake to stop before the target, allowing for a 0.2 s response delay and a 3 m margin, and divides that by the most the car can deliver, 4.05 m/s2 on level road. Below 30 percent of that it stays idle, from 30 it warns, from 65 it brakes with a pedal level that follows the demand, and from 90 percent held for 0.3 s it brakes fully. Braking states must hold briefly before they are entered, a braking lead only counts once its deceleration estimate is confirmed, and the brake level decays slowly as the demand falls. The brake releases when the threat has gone for a second, unless the car is still rolling toward a stopped object. The closing speed is capped at the ego speed plus 1 m/s, and at the ego speed itself for the first half second of a track.
 
@@ -116,17 +118,22 @@ I added pedestrians, cut-ins, curves and weather, with a [plan](docs/coverage_pl
 |---|---|---|
 | Child crosses at 20 km/h | no impact | pass, 10 of 10 |
 | Child crosses at 30 and 40 km/h | no impact at 30, up to 25 km/h at 40 | pass, 20 of 20 clean at 30, worst impact 21 km/h at 40 |
-| Child crosses at 60 km/h | up to 45 km/h | fail, median impact 47 km/h |
-| Standing pedestrian beside the path, between parked cars, faster car merging | never brakes | pass |
+| Child crosses at 60 km/h | up to 45 km/h | pass, worst impact 24 km/h, though 8 of 10 runs touch |
+| Car at 50 km/h in fog or at night | no impact above 25 km/h | pass, 10 of 10 each. Without the LiDAR path: 0 and 8 of 10 |
+| Standing pedestrian beside the path, between parked cars, faster car merging, empty road in four weathers | never brakes | pass |
 | Car cuts in at 4 s to collision | at least 90% avoided | pass, 10 of 10 |
-| Car cuts in at 3 s to collision | no mark | avoided in 10 of 10 |
+| Car cuts in at 3 s to collision | no mark | avoided in 20 of 20 |
 | Parked car on a bend, 40 km/h | no impact | pass, 20 of 20 |
 | Parked car on a bend, 50 km/h | no impact above 25 km/h | pass, 20 of 20 avoided |
-| Parked car in the next lane on a bend, either side | never brakes | pass, no brake in 40 runs |
+| Parked car in the next lane on a bend, either side | never brakes | one false brake in 40 runs with the LiDAR path, see below |
 
-The bends went first, once the controller followed a predicted path instead of a straight strip. A crossing child is now judged by where they will be when the car arrives, which fixed 30 and 40 km/h and the close cut-in ([pedestrian_prediction.md](docs/pedestrian_prediction.md)). The 60 km/h child stays failed, since the car first sees them steadily at 14 m. [coverage_report.md](docs/coverage_report.md) has the details of the earlier run, from before the pedestrian change, and the 20 seed pedestrian numbers are in the pedestrian document.
+The bends went first, once the controller followed a predicted path instead of a straight strip. A crossing child is now judged by where they will be when the car arrives, which fixed 30 and 40 km/h and the close cut-in ([pedestrian_prediction.md](docs/pedestrian_prediction.md)). Then I measured the detector against the true range ([detector_recall.md](docs/detector_recall.md)) and found that the camera was a single point of failure: beyond about 25 m it loses the child, and in fog it loses the car beyond 25 m, and fusion only looks for LiDAR points inside a camera box. The LiDAR only path above ([lidar_fallback.md](docs/lidar_fallback.md)) took the car in fog from 0 of 10 passes to 10 of 10 and the 60 km/h child from a worst impact of 51 to 24 km/h.
 
-Weather only changes what the camera sees. These runs used Epic quality and predate the brake map refit, so I would treat the pattern and not the numbers as current. Rain and low sun passed but saw the car later, night crashed in 2 of 10 runs, and in fog the car first appeared at 20 to 28 m and all 10 crashed. The empty road never produced a false brake ([weather_report.md](docs/weather_report.md)).
+![Share of frames with the object per true gap for the camera box, the old fused object and the LiDAR clusters](docs/media/detector_recall.png)
+
+Two of its rules failed and I left them failed. My first version braked early on one braking lead run, because old LiDAR points moved with the car and not the target read as an object closing at 14 m/s. The fix was to take a cluster's position from the current frame only, which cost the child some per frame recall and fixed the run. The child still has a LiDAR point in only about half the frames at 20 to 25 m, so the offline recall rule of 0.9 fails, though the closed loop does not. And one parked car on a bend braked in 20 runs of that scene with the LiDAR path on, and one in 10 with it off, so the bend selection still fails about once in ten on fresh seeds. The simulator's LiDAR does not lose range in fog and rain, so these weather results are the best case. [coverage_report.md](docs/coverage_report.md) has the earlier run, from before these two changes.
+
+The weather runs before the LiDAR path, on Epic quality and before the brake map refit, so the pattern and not the numbers counts: rain and low sun passed but saw the car later, night crashed in 2 of 10 runs, and in fog all 10 crashed. The empty road never produced a false brake ([weather_report.md](docs/weather_report.md)).
 
 ![Clear, rain, fog, low sun and night as the ego camera sees them](docs/media/weather_scenes.jpg)
 
@@ -173,11 +180,11 @@ ros2 launch aeb_bringup aeb.launch.py scenario:=CCRs_50_flat seed:=0
 /usr/bin/python3 scripts/make_charts.py release_fix first_brakes brake_map ground_points path_selection
 ```
 
-The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 119 tests.
+The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 133 tests.
 
 ```bash
 python -m pytest -q src/aeb_controller/test/test_state_machine.py src/aeb_controller/test/test_tracking.py \
-  src/aeb_fusion/test/test_geometry.py src/aeb_bringup/test/test_aeb_lifecycle.py \
+  src/aeb_fusion/test/test_geometry.py src/aeb_fusion/test/test_lidar_only.py src/aeb_bringup/test/test_aeb_lifecycle.py \
   src/aeb_bringup/test/test_scenario_math.py src/aeb_bringup/test/test_regression_stats.py \
   src/aeb_bringup/test/test_scene_math.py src/aeb_common/test/test_qos.py
 ```
@@ -189,17 +196,17 @@ Recorded bags are not committed, at about 3 GB per run. `scripts/tracker_screen.
 ```
 src/aeb_common/       the QoS profile every node shares
 src/aeb_detector/     YOLO node
-src/aeb_fusion/       fusion node and geometry.py (nearest return, road cut)
+src/aeb_fusion/       fusion node, geometry.py (nearest return, road cut), lidar_only.py and the cluster node
 src/aeb_controller/   lifecycle node, tracking.py, state_machine.py
 src/aeb_bringup/      launch file, scenarios.yaml, params, CARLA bridge, regression and sweep runners, tests
 scripts/              run_scenarios.sh, record_chase.py, make_charts.py, fit_brake_map.py, ideal_brake.py,
                       controller_sim.py, tracker_screen.py, validate_scenes.py, replay and analysis scripts
-benchmarks/           detector benchmark, offline fusion test, brake map, first brake and replay CSVs
+benchmarks/           detector benchmark and recall, offline fusion test, brake map, first brake and replay CSVs
 docs/                 reports, write-ups for each fix, prior_work.md, coverage_plan.md, visuals.md and media/
 ```
 
 ## What comes next
 
-The wider tests set the order, and the bends and the pedestrians are done. The bend selection needs a sturdier curvature, with the lateral position taken from the centre of the camera box and a smoothed or lane based curvature. After that come a faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the best lead, a ground plane fit for sloped roads, rerunning the weather and middleware sweeps on the current setup, and the open question of why Fast DDS best effort drops so much.
+The wider tests set the order, and the bends, the pedestrians and the LiDAR path are done. The detector is not fine-tuned: the camera loses the child at the pixel count of a 960 by 540 image at 90 degrees, so a longer lens or a larger image comes before training, and a LiDAR path that gives clusters a class and a real LiDAR's weather loss are the open questions. The bend selection needs a sturdier curvature, with the lateral position taken from the centre of the camera box and a smoothed or lane based curvature. After that come a faster reaction to a hard braking lead, where the multiple model filter with a better noise model is the best lead, a ground plane fit for sloped roads, rerunning the weather and middleware sweeps on the current setup, and the open question of why Fast DDS best effort drops so much.
 
 Licensed under Apache 2.0.
