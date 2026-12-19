@@ -348,15 +348,15 @@ class ScenarioNode(Node):
             self.perceived_range_m, self.perceived_at_s = min(ahead_m), time.monotonic()
 
     def wait_for_pipeline(self, timeout_s: float = 90.0):
-        consumers = {"/ego/camera/image": "yolo_detector", "/ego/lidar/points": "aeb_fusion",
-                     "/ego/odom": "aeb_controller"}
+        consumers = [("/ego/camera/image", "yolo_detector"), ("/ego/lidar/points", "aeb_fusion"),
+                     ("/ego/lidar/points", "aeb_lidar_clusters"), ("/ego/odom", "aeb_controller")]
         t_end_s = time.monotonic() + timeout_s
         # the controller only publishes /aeb/state once its lifecycle is active
         while not (self.aeb_state and all(
                 any(info.node_name == name for info in self.get_subscriptions_info_by_topic(topic))
-                for topic, name in consumers.items())):
+                for topic, name in consumers)):
             if time.monotonic() > t_end_s:
-                raise TimeoutError("detector, fusion and active controller not up")
+                raise TimeoutError("detector, fusion, lidar clusters and active controller not up")
             rclpy.spin_once(self, timeout_sec=0.1)
 
     def publish_frame(self, img: carla.Image, lidar: carla.LidarMeasurement, ego: carla.Actor,

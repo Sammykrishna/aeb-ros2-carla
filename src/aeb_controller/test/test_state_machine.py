@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from aeb_controller.state_machine import (AebParams, AebState, AebStateMachine, compute_ttc, lead_range_m,
-                                          crossing_range_m, path_curvature_1pm, required_decel_mps2)
+                                          crossing_range_m, drop_matched_clusters, path_curvature_1pm, required_decel_mps2)
 
 P = AebParams()
 V50 = 50 / 3.6
@@ -309,3 +309,15 @@ def test_crossing_threats_beyond_the_range_limit_are_ignored_and_the_nearest_one
     tracks = np.vstack([track(35.0, -4.0, -8.3, 1.4), track(24.0, -3.5, -8.3, 1.4), track(18.0, -3.0, -8.3, 1.4)])
     assert crossing_range_m(tracks, 8.3)[0] == 18.0
     assert crossing_range_m(tracks[:1], 8.3) is None
+
+
+def test_a_cluster_on_a_camera_object_is_dropped_and_a_separate_one_is_kept():
+    camera = np.array([[30.0, 0.2]])
+    clusters = np.array([[29.0, 0.5], [30.5, 3.0], [50.0, 0.0]])
+    assert drop_matched_clusters(clusters, camera).tolist() == [[30.5, 3.0], [50.0, 0.0]]
+
+
+def test_with_no_camera_objects_every_cluster_is_kept_and_with_no_clusters_nothing_is():
+    clusters = np.array([[29.0, 0.5]])
+    assert drop_matched_clusters(clusters, np.empty((0, 2))).tolist() == [[29.0, 0.5]]
+    assert len(drop_matched_clusters(np.empty((0, 2)), np.array([[30.0, 0.0]]))) == 0

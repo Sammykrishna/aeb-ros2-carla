@@ -11,8 +11,8 @@ from rclpy.time import Time
 from std_msgs.msg import Float32, String
 from vision_msgs.msg import Detection3DArray
 
-from .state_machine import (AebParams, AebStateMachine, crossing_range_m, lead_range_m, path_curvature_1pm,
-                            path_lateral_m)
+from .state_machine import (AebParams, AebStateMachine, crossing_range_m, drop_matched_clusters, lead_range_m,
+                            path_curvature_1pm, path_lateral_m)
 from .tracking import ObjectTracks, RangeTracker
 
 CMD_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
@@ -28,9 +28,13 @@ class AebController(Node):
         self.declare_parameter("rate_hz", 50.0)
         self.declare_parameter("object_timeout_s", 0.3)
         self.declare_parameter("track_window_s", 1.0)
+        self.declare_parameter("use_lidar_clusters", True)
+        self.declare_parameter("camera_stale_s", 0.15)
         self.stream_qos = declare_stream_qos(self)
         self.ego_speed_mps = 0.0
         self.yaw_rate_rps = 0.0
+        self.camera_seen_s = -math.inf
+        self.lidar_stamp_s, self.lidar_xy_m = -math.inf, np.empty((0, 2))
 
     def on_configure(self, state: State) -> TransitionCallbackReturn:
         params = AebParams(**{name: self.get_parameter(name).value for name in asdict(AebParams())})
@@ -43,6 +47,7 @@ class AebController(Node):
                      self.create_lifecycle_publisher(Float32, "/aeb/ttc", CMD_QOS),
                      self.create_lifecycle_publisher(Float32, "/aeb/required_decel", CMD_QOS)]
         self.subs = [self.create_subscription(Detection3DArray, "/aeb/objects_3d", self._on_objects, self.stream_qos),
+                     self.create_subscription(Detection3DArray, "/aeb/objects_lidar", self._on_lidar, self.stream_qos),
                      self.create_subscription(Odometry, "/ego/odom", self._on_odom, self.stream_qos)]
         return TransitionCallbackReturn.SUCCESS
 
@@ -73,11 +78,26 @@ class AebController(Node):
         self.yaw_rate_rps = msg.twist.twist.angular.z
 
     def _on_objects(self, msg: Detection3DArray):
-        pts_xy_m = np.array([[d.bbox.center.position.x, d.bbox.center.position.y]
-                             for d in msg.detections]).reshape(-1, 2)
+        self.camera_seen_s = self._now_s()
+        camera_xy_m = np.array([[d.bbox.center.position.x, d.bbox.center.position.y]
+                                for d in msg.detections]).reshape(-1, 2)
+        stamp_s = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        pts_xy_m = camera_xy_m
+        if self.get_parameter("use_lidar_clusters").value and abs(stamp_s - self.lidar_stamp_s) < 0.06:
+            pts_xy_m = np.vstack([camera_xy_m, drop_matched_clusters(self.lidar_xy_m, camera_xy_m)])
+        self._ingest(stamp_s, pts_xy_m)
+
+    def _on_lidar(self, msg: Detection3DArray):
+        self.lidar_stamp_s = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        self.lidar_xy_m = np.array([[d.bbox.center.position.x, d.bbox.center.position.y]
+                                    for d in msg.detections]).reshape(-1, 2)
+        camera_down = self._now_s() - self.camera_seen_s > self.get_parameter("camera_stale_s").value
+        if self.get_parameter("use_lidar_clusters").value and camera_down:
+            self._ingest(self.lidar_stamp_s, self.lidar_xy_m)
+
+    def _ingest(self, stamp_s: float, pts_xy_m: np.ndarray):
         curvature_1pm = path_curvature_1pm(self.yaw_rate_rps, self.ego_speed_mps)
         # message time, not arrival time: queueing jitter at 14 m/s closing looks like metres of range noise
-        stamp_s = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
         self.objects.update(stamp_s, np.c_[pts_xy_m[:, 0], path_lateral_m(pts_xy_m, curvature_1pm)])
         range_m = lead_range_m(pts_xy_m, curvature_1pm=curvature_1pm)
         if range_m is None:

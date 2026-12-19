@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'fusion_node = aeb_fusion.fusion_node:main',
+            'lidar_clusters_node = aeb_fusion.lidar_clusters_node:main',
         ],
     },
 )

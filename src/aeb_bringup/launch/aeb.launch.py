@@ -15,7 +15,7 @@ from launch_ros.events.lifecycle import ChangeState
 from lifecycle_msgs.msg import Transition
 
 BAG_TOPICS = ["/ego/camera/image", "/ego/camera/camera_info", "/ego/lidar/points", "/ego/odom",
-              "/aeb/detections_2d", "/aeb/objects_3d", "/aeb/brake_cmd", "/aeb/state", "/aeb/ttc",
+              "/aeb/detections_2d", "/aeb/objects_3d", "/aeb/objects_lidar", "/aeb/brake_cmd", "/aeb/state", "/aeb/ttc",
               "/aeb/required_decel",
               "/ground_truth/gap", "/ground_truth/target_speed", "/ground_truth/applied_brake", "/ground_truth/lateral_offset", "/ground_truth/collision", "/scenario/result"]
 
@@ -28,7 +28,9 @@ def generate_launch_description():
            "qos_depth": ParameterValue(LaunchConfiguration("qos_depth"), value_type=int)}
 
     controller = LifecycleNode(package="aeb_controller", executable="aeb_controller_node",
-                               name="aeb_controller", namespace="", parameters=[params, qos], output="screen")
+                               name="aeb_controller", namespace="",
+                               parameters=[params, qos, {"use_lidar_clusters": ParameterValue(LaunchConfiguration("lidar_fallback"), value_type=bool)}],
+                               output="screen")
     configure = EmitEvent(event=ChangeState(
         lifecycle_node_matcher=matches_action(controller),
         transition_id=Transition.TRANSITION_CONFIGURE))
@@ -40,6 +42,7 @@ def generate_launch_description():
 
     detector = Node(package="aeb_detector", executable="yolo_detector_node", parameters=[params, qos], output="screen")
     fusion = Node(package="aeb_fusion", executable="fusion_node", parameters=[params, qos], output="screen")
+    lidar_clusters = Node(package="aeb_fusion", executable="lidar_clusters_node", parameters=[params, qos], output="screen")
     scenario_node = Node(package="aeb_bringup", executable="carla_scenario_node", output="screen",
                          parameters=[qos, {"scenario": scenario,
                                       "spectator": ParameterValue(LaunchConfiguration("spectator"), value_type=bool),
@@ -57,6 +60,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("scenario", default_value="CCRs_50"),
         DeclareLaunchArgument("record", default_value="false"),
+        DeclareLaunchArgument("lidar_fallback", default_value="true"),
         DeclareLaunchArgument("bag_dir", default_value="bags"),
         DeclareLaunchArgument("bag_exclude", default_value="^$"),
         DeclareLaunchArgument("spectator", default_value="false"),
@@ -65,5 +69,5 @@ def generate_launch_description():
         DeclareLaunchArgument("summary_path", default_value=""),
         DeclareLaunchArgument("qos_reliability", default_value="reliable"),
         DeclareLaunchArgument("qos_depth", default_value="10"),
-        bag, controller, activate, detector, fusion, probe, scenario_node, stop_all, configure,
+        bag, controller, activate, detector, fusion, lidar_clusters, probe, scenario_node, stop_all, configure,
     ])

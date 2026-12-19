@@ -22,3 +22,9 @@ aeb_fusion:
     cam_in_lidar_xyz: [1.5, 0.0, -0.2]
     bumper_offset_m: 2.5
     min_z_m: -1.6
+aeb_lidar_clusters:
+  ros__parameters:
+    bumper_offset_m: 2.5
+    pool_frames: 8
+    min_points: 3
+    min_frames: 3

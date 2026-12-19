@@ -80,6 +80,16 @@ def lead_range_m(pts_xy_m: np.ndarray, half_width_m: float = 1.5, curvature_1pm:
     return float(ahead_x_m.min()) if ahead_x_m.size else None
 
 
+def drop_matched_clusters(cluster_xy_m: np.ndarray, camera_xy_m: np.ndarray, gate_x_m: float = 2.0,
+                          gate_y_m: float = 1.5) -> np.ndarray:
+    # a lidar cluster on top of a camera object is the same thing, and the camera one carries the class
+    if not len(cluster_xy_m) or not len(camera_xy_m):
+        return cluster_xy_m
+    near_x = np.abs(cluster_xy_m[:, None, 0] - camera_xy_m[None, :, 0]) < gate_x_m
+    near_y = np.abs(cluster_xy_m[:, None, 1] - camera_xy_m[None, :, 1]) < gate_y_m
+    return cluster_xy_m[~(near_x & near_y).any(axis=1)]
+
+
 def crossing_range_m(tracks: np.ndarray, ego_speed_mps: float, half_width_m: float = 1.5,
                      min_lateral_speed_mps: float = 0.5, horizon_s: float = 5.0,
                      max_range_m: float = 30.0) -> tuple[float, float] | None:
