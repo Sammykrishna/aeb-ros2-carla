@@ -342,6 +342,33 @@ def path_selection():
     fig.savefig(f"{OUT}/path_selection.png", dpi=160)
 
 
+def detector_recall():
+    cam = list(csv.DictReader(open("benchmarks/detector_recall.csv")))
+    lid = list(csv.DictReader(open("benchmarks/lidar_cluster_recall.csv")))
+    panels = [("Child crossing at 30 km/h, clear", "child_clear_30", "child_30", 16.6),
+              ("Stopped car at 50 km/h, fog", "car_fog", "car_fog_50", 35.1)]
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.4), sharey=True)
+    for ax, (title, cam_group, lid_group, need_m) in zip(axes, panels):
+        rows = [r for r in cam if r["group"] == cam_group and float(r["gap_lo_m"]) < 60]
+        x_m = np.array([float(r["gap_lo_m"]) + 2.5 for r in rows])
+        ax.axvspan(need_m, need_m + 10, color=GREY, alpha=0.35, linewidth=0)
+        ax.plot(x_m, [float(r["recall_2d"]) for r in rows], color=BLUE, marker="o", markersize=4, label="Camera box")
+        ax.plot(x_m, [float(r["recall_fused"]) for r in rows], color=INK_2, marker="o", markersize=4, linestyle="--",
+                label="Camera plus LiDAR, as before")
+        lrows = [r for r in lid if r["group"] == lid_group and 5 <= float(r["gap_lo_m"]) < 60]
+        ax.plot([float(r["gap_lo_m"]) + 2.5 for r in lrows], [float(r["recall_lidar_clusters"]) for r in lrows],
+                color=ORANGE, marker="o", markersize=4, label="LiDAR clusters")
+        ax.set_title(title, loc="left", fontsize=11.5, color=INK)
+        ax.set_xlabel("True gap to the object (m)")
+        ax.set_xlim(5, 60)
+        ax.set_ylim(-0.02, 1.05)
+        ax.text(need_m + 5, 0.03, "range where\nbraking must start", ha="center", fontsize=9, color=INK_2)
+    axes[0].set_ylabel("Share of frames with the object")
+    axes[0].legend(loc="upper right", frameon=False, fontsize=9.5)
+    fig.tight_layout()
+    fig.savefig(f"{OUT}/detector_recall.png", dpi=160)
+
+
 def brake_map():
     pedal = np.linspace(0.0, 1.0, 50)
     fig, ax = plt.subplots(figsize=(8.6, 5.2))
@@ -418,7 +445,7 @@ if __name__ == "__main__":
                       stop_gaps=stop_gaps, regression_gaps=regression_gaps, sweep_load=sweep_load)
     # the recent charts need only the committed benchmarks and the level road runs, so they are picked by name
     recent = dict(release_fix=release_fix, first_brakes=first_brakes, brake_map=brake_map, ground_points=ground_points,
-                  path_selection=path_selection)
+                  path_selection=path_selection, detector_recall=detector_recall)
     for name in sys.argv[1:] or everything:
         {**everything, **recent}[name]()
         print("wrote", name)
