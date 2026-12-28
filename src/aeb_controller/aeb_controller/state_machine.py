@@ -92,16 +92,24 @@ def drop_matched_clusters(cluster_xy_m: np.ndarray, camera_xy_m: np.ndarray, gat
 
 def crossing_range_m(tracks: np.ndarray, ego_speed_mps: float, half_width_m: float = 1.5,
                      min_lateral_speed_mps: float = 0.5, horizon_s: float = 5.0,
-                     max_range_m: float = 30.0) -> tuple[float, float] | None:
-    # tracks are rows of range ahead, lateral offset from the path, and their rates. an object that will be on the
-    # path when the car reaches it counts, even if it is still beside it. returns the nearest one's range and closing speed
+                     near_range_m: float = 30.0, max_range_m: float = 40.0,
+                     far_lateral_sigmas: float = 5.0,
+                     far_closing_slack_mps: float = 2.0) -> tuple[float, float] | None:
+    # tracks are rows of range ahead, lateral offset from the path, their rates and the lateral rate's error. an object that
+    # will be on the path when the car reaches it counts, even if it is still beside it. returns the nearest one's range
+    # and closing speed
     if not len(tracks):
         return None
-    x_m, lat_m, vx_mps, vlat_mps = tracks.T
+    x_m, lat_m, vx_mps, vlat_mps, vlat_err_mps = tracks.T
     closing_mps = np.clip(-vx_mps, 0.0, ego_speed_mps + 1.0)
     arrive_s = x_m / np.maximum(closing_mps, 0.1)
     lat_speed_mps = np.where(np.abs(vlat_mps) >= min_lateral_speed_mps, vlat_mps, 0.0)
-    on_path = (x_m > 0.0) & (x_m < max_range_m) & (closing_mps > 0.5) & (arrive_s < horizon_s) & (np.abs(lat_m + lat_speed_mps * arrive_s) < half_width_m)
+    # far away a few lidar points jump around a parked car, and a short line through them can look like walking. hits
+    # that slide along a barrier drift inward too, but they run along with the car and what crosses the road does not
+    far_crossing = (lat_speed_mps != 0.0) & (np.abs(vlat_mps) >= far_lateral_sigmas * vlat_err_mps) & (
+        closing_mps >= ego_speed_mps - far_closing_slack_mps)
+    in_range = (x_m < near_range_m) | ((x_m < max_range_m) & far_crossing)
+    on_path = (x_m > 0.0) & in_range & (closing_mps > 0.5) & (arrive_s < horizon_s) & (np.abs(lat_m + lat_speed_mps * arrive_s) < half_width_m)
     if not on_path.any():
         return None
     nearest = np.flatnonzero(on_path)[np.argmin(x_m[on_path])]

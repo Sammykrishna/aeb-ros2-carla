@@ -280,8 +280,9 @@ def test_curvature_follows_the_yaw_rate_and_ignores_a_car_that_barely_moves():
     assert path_curvature_1pm(0.1, 1.9) == 0.0
 
 
-def track(x_m: float, lat_m: float, vx_mps: float, vlat_mps: float) -> np.ndarray:
-    return np.array([[x_m, lat_m, vx_mps, vlat_mps]])
+def track(x_m: float, lat_m: float, vx_mps: float, vlat_mps: float,
+          vlat_err_mps: float = 0.1) -> np.ndarray:
+    return np.array([[x_m, lat_m, vx_mps, vlat_mps, vlat_err_mps]])
 
 
 def test_an_object_beside_the_path_that_does_not_move_is_not_a_crossing_threat():
@@ -306,9 +307,23 @@ def test_an_object_standing_on_the_path_is_a_threat_and_one_pulling_away_is_not(
 
 
 def test_crossing_threats_beyond_the_range_limit_are_ignored_and_the_nearest_one_wins():
-    tracks = np.vstack([track(35.0, -4.0, -8.3, 1.4), track(24.0, -3.5, -8.3, 1.4), track(18.0, -3.0, -8.3, 1.4)])
+    tracks = np.vstack([track(42.0, -6.0, -8.3, 1.4), track(24.0, -3.5, -8.3, 1.4), track(18.0, -3.0, -8.3, 1.4)])
     assert crossing_range_m(tracks, 8.3)[0] == 18.0
     assert crossing_range_m(tracks[:1], 8.3) is None
+
+
+def test_a_far_walker_counts_only_when_the_sideways_speed_is_certain():
+    assert crossing_range_m(track(36.0, -4.0, -16.7, 1.4, 0.2), 16.7) == pytest.approx((36.0, 16.7))
+    assert crossing_range_m(track(36.0, -4.0, -16.7, 1.4, 0.5), 16.7) is None
+    assert crossing_range_m(track(28.0, -3.0, -16.7, 1.4, 0.5), 16.7) is not None
+
+
+def test_a_far_object_that_runs_along_with_the_car_is_not_crossing():
+    assert crossing_range_m(track(33.0, -5.1, -7.2, 1.0, 0.1), 14.0) is None
+
+
+def test_a_far_object_that_does_not_move_sideways_is_left_to_the_lead_tracker():
+    assert crossing_range_m(track(36.0, 0.3, -16.7, 0.0), 16.7) is None
 
 
 def test_a_cluster_on_a_camera_object_is_dropped_and_a_separate_one_is_kept():

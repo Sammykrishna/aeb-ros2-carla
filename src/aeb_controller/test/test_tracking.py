@@ -95,3 +95,23 @@ def test_object_tracks_survive_a_gap_in_detections_and_drop_an_object_that_is_go
     assert len(tracks.estimates(1.3)) == 1
     tracks.update(3.0, np.array([[10.0, 0.0]]))
     assert len(tracks.tracks) == 1 and tracks.tracks[0]["x"][0] == 10.0
+
+
+def test_lateral_speed_error_is_small_for_a_walker_and_large_for_a_jumping_parked_car():
+    rng = np.random.default_rng(0)
+    walker, parked = ObjectTracks(), ObjectTracks()
+    for t_s in np.arange(0.0, 0.5, DT_S):
+        walker.update(t_s, np.array([[45.0 - 16.7 * t_s, -4.0 + 1.4 * t_s]]))
+        parked.update(t_s, np.array([[45.0 - 16.7 * t_s, 3.2 + rng.normal(0.0, 0.3)]]))
+    walker_err_mps, parked_err_mps = walker.estimates(0.5)[0, 4], parked.estimates(0.5)[0, 4]
+    assert walker_err_mps < 0.3 < parked_err_mps
+
+
+def test_a_hit_on_the_flank_of_a_parked_car_does_not_take_over_its_track():
+    tracks = ObjectTracks()
+    for t_s in np.arange(0.0, 0.5, DT_S):
+        tracks.update(t_s, np.array([[41.0 - 13.9 * t_s, 3.3]]))
+    tracks.update(0.5, np.array([[36.1, 2.3]]))
+    assert len(tracks.tracks) == 2
+    tracks.update(0.55, np.array([[41.0 - 13.9 * 0.55, 3.3]]))
+    assert len(tracks.tracks) == 2 and abs(tracks.estimates(0.55)[0, 3]) < 0.1
