@@ -21,6 +21,8 @@ This measures the detector as the full pipeline sees it. It does not say what a 
 
 ## What it showed
 
+Corrected later: the car row called clear below comes from recordings at Epic quality, where Town04's default weather draws a haze, so it is a hazy result. In truly clear weather the car is covered to 45 m, see [camera_resolution.md](camera_resolution.md). The child rows called clear were recorded at Low and stand.
+
 Recorded runs, 10 seeds each (20 for the clear weather child), counted from `scripts/detector_recall.py`, per 5 m bin of true bumper gap in `benchmarks/detector_recall.csv`. The weather bags are the older Epic quality ones, so only the pattern counts there. The clear weather child bags are from the current controller, which makes no difference to what the detector sees.
 
 Where the share of frames with an object first falls under 90 percent:
