@@ -40,13 +40,17 @@ def generate_launch_description():
             lifecycle_node_matcher=matches_action(controller),
             transition_id=Transition.TRANSITION_ACTIVATE))]))
 
-    detector = Node(package="aeb_detector", executable="yolo_detector_node", parameters=[params, qos], output="screen")
+    detector = Node(package="aeb_detector", executable="yolo_detector_node", output="screen",
+                    parameters=[params, qos, {"imgsz": ParameterValue(LaunchConfiguration("imgsz"), value_type=int),
+                                              "centre_crop": ParameterValue(LaunchConfiguration("centre_crop"), value_type=bool),
+                                              "half_precision": ParameterValue(LaunchConfiguration("half_precision"), value_type=bool)}])
     fusion = Node(package="aeb_fusion", executable="fusion_node", parameters=[params, qos], output="screen")
     lidar_clusters = Node(package="aeb_fusion", executable="lidar_clusters_node", parameters=[params, qos], output="screen")
     scenario_node = Node(package="aeb_bringup", executable="carla_scenario_node", output="screen",
                          parameters=[qos, {"scenario": scenario,
                                       "spectator": ParameterValue(LaunchConfiguration("spectator"), value_type=bool),
                                       "end_pause_s": ParameterValue(LaunchConfiguration("end_pause_s"), value_type=float),
+                                      "image_width": ParameterValue(LaunchConfiguration("image_width"), value_type=int),
                                       "seed": ParameterValue(LaunchConfiguration("seed"), value_type=int),
                                       "summary_path": ParameterValue(LaunchConfiguration("summary_path"), value_type=str)}])
     probe = Node(package="aeb_bringup", executable="latency_probe_node", parameters=[qos], output="screen")
@@ -61,6 +65,10 @@ def generate_launch_description():
         DeclareLaunchArgument("scenario", default_value="CCRs_50"),
         DeclareLaunchArgument("record", default_value="false"),
         DeclareLaunchArgument("lidar_fallback", default_value="true"),
+        DeclareLaunchArgument("image_width", default_value="960"),
+        DeclareLaunchArgument("imgsz", default_value="960"),
+        DeclareLaunchArgument("centre_crop", default_value="false"),
+        DeclareLaunchArgument("half_precision", default_value="false"),
         DeclareLaunchArgument("bag_dir", default_value="bags"),
         DeclareLaunchArgument("bag_exclude", default_value="^$"),
         DeclareLaunchArgument("spectator", default_value="false"),

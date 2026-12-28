@@ -27,7 +27,8 @@ ZERO = carla.Vector3D(0.0, 0.0, 0.0)
 NO_TARGET_GAP_M = 999.0
 STATE_COLORS = {"IDLE": (0, 200, 0), "WARNING": (255, 200, 0), "PARTIAL_BRAKE": (255, 120, 0),
                 "FULL_BRAKE": (255, 0, 0), "HOLD": (0, 120, 255)}
-IMG_W_PX, IMG_H_PX, FOV_DEG = 960, 540, 90.0
+FOV_DEG = 90.0
+LATE_TICK_S = 1.1 * DT_S
 LIDAR_ATTRS = dict(channels="32", range="100", points_per_second="600000",
                    rotation_frequency="20", upper_fov="10", lower_fov="-30")
 WALK_SPEED_MPS = 5.0 / 3.6
@@ -300,6 +301,7 @@ class ScenarioNode(Node):
         self.declare_parameter("end_pause_s", 0.0)
         self.declare_parameter("seed", -1)
         self.declare_parameter("summary_path", "")
+        self.declare_parameter("image_width", 960)
         self.name = self.get_parameter("scenario").value
         with open(get_package_share_directory("aeb_bringup") + "/config/scenarios.yaml") as f:
             self.cfg = yaml.safe_load(f)[self.name]
@@ -362,13 +364,14 @@ class ScenarioNode(Node):
     def publish_frame(self, img: carla.Image, lidar: carla.LidarMeasurement, ego: carla.Actor,
                       gap_m: float, lat_m: float):
         stamp = self.get_clock().now().to_msg()
-        img_bgr = np.frombuffer(img.raw_data, np.uint8).reshape(IMG_H_PX, IMG_W_PX, 4)[:, :, :3]
-        img_msg = Image(height=IMG_H_PX, width=IMG_W_PX, encoding="bgr8", step=IMG_W_PX * 3, data=img_bgr.tobytes())
+        w_px, h_px = img.width, img.height
+        img_bgr = np.frombuffer(img.raw_data, np.uint8).reshape(h_px, w_px, 4)[:, :, :3]
+        img_msg = Image(height=h_px, width=w_px, encoding="bgr8", step=w_px * 3, data=img_bgr.tobytes())
         img_msg.header.stamp, img_msg.header.frame_id = stamp, "camera"
 
-        fx_px = IMG_W_PX / (2 * math.tan(math.radians(FOV_DEG) / 2))
-        info = CameraInfo(width=IMG_W_PX, height=IMG_H_PX,
-                          k=[fx_px, 0.0, IMG_W_PX / 2, 0.0, fx_px, IMG_H_PX / 2, 0.0, 0.0, 1.0])
+        fx_px = w_px / (2 * math.tan(math.radians(FOV_DEG) / 2))
+        info = CameraInfo(width=w_px, height=h_px,
+                          k=[fx_px, 0.0, w_px / 2, 0.0, fx_px, h_px / 2, 0.0, 0.0, 1.0])
         info.header.stamp, info.header.frame_id = stamp, "camera"
 
         pts_lidar = lidar_to_pts_ros(lidar.raw_data)
@@ -455,8 +458,9 @@ def run(node: ScenarioNode):
         walker = tgt if cfg["type"] in ("crossing", "standing") else None
         hold_velocity(ego, ref_dir, cfg["ego_kmh"] / 3.6)
 
+        w_px = node.get_parameter("image_width").value
         cam = attach_sensor(world, "sensor.camera.rgb",
-                            dict(image_size_x=str(IMG_W_PX), image_size_y=str(IMG_H_PX), fov=str(FOV_DEG)),
+                            dict(image_size_x=str(w_px), image_size_y=str(w_px * 9 // 16), fov=str(FOV_DEG)),
                             carla.Transform(carla.Location(x=1.5, z=1.6)), ego)
         lidar = attach_sensor(world, "sensor.lidar.ray_cast", LIDAR_ATTRS,
                               carla.Transform(carla.Location(x=0.0, z=1.8)), ego)
@@ -475,10 +479,13 @@ def run(node: ScenarioNode):
         impact_lat_m, walk_track, max_grade_pct = None, [], 0.0
         town_map = world.get_map()
         gap_m, lat_m = relative_to_ego(ego, tgt, path_xy) if tgt is not None else (NO_TARGET_GAP_M, 0.0)
+        ticks, late_ticks = 0, 0
         tick_wall_s = time.monotonic()
         while rclpy.ok() and t_s < duration_s and not collided:
             # pace to wall clock so the controller's node-clock ttc matches sim time
             spin_until(node, tick_wall_s + DT_S)
+            late_ticks += time.monotonic() - tick_wall_s > LATE_TICK_S
+            ticks += 1
             tick_wall_s = time.monotonic()
             braking_began = braking_began or node.brake > 0.0
             applied_brake = float(node.brake) if braking_began else 0.0
@@ -606,7 +613,7 @@ def run(node: ScenarioNode):
                                max_brake=max_brake, max_drift_m=max_drift_m, target_drift_m=target_drift_m,
                                target_roll_deg=target_roll_deg, tracking_err_m=tracking_err_m, impact_lat_m=impact_lat_m,
                                walk_speed_kmh=walk_speed_kmh, moved_s=moved_s, end_lat_m=lat_m, max_grade_pct=max_grade_pct,
-                               frames_sent=node.frames_sent, **node.probe_stats, duration_s=t_s,
+                               frames_sent=node.frames_sent, late_tick_pct=100.0 * late_ticks / ticks, **node.probe_stats, duration_s=t_s,
                                impact_kmh=impact_kmh if collided else 0.0,
                                first_brake_gap_m=first_brake[0] if first_brake else None,
                                first_brake_kmh=first_brake[1] if first_brake else None,
