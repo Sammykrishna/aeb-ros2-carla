@@ -56,6 +56,8 @@ Rule 1 removes 1600 and 1920, because the car in clear weather drops under 90 pe
 
 After fusion the child's covered range is 10 m for every camera, as I expected.
 
+Corrected later: that counts the camera path alone. The controller also gets the LiDAR clusters, and with both it already brakes for the child where perfect range would, see [fusion_child.md](fusion_child.md).
+
 ## Speed, first try
 
 Ten live runs each (PED_cross_40 and CCRs_50_flat, seeds 20 to 24). The whole image plus the crop fails rule 2. The highest 95th percentile in a run was 57.7 ms at Low and 62.2 ms at Epic, against 27.0 and 25.7 ms today, and 26.5 percent of ticks were late at Epic against none.
