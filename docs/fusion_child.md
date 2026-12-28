@@ -1,5 +1,7 @@
 # Is the fusion step worth fixing for the child?
 
+Note added later: the answer below holds for the controller as it was, with a crossing limit of 30 m. With the limit at 40 m, missing LiDAR hits do decide some runs at 60 km/h, see [crossing_limit.md](crossing_limit.md).
+
 ## Rule, written before looking at the held-out recordings
 
 On seeds 0 and 1 of `bags_lidar` neither candidate made the controller brake earlier for the child, and neither did perfect range. Before building anything I check that on recordings that had no part in it: seeds 2 and 3 of `bags_lidar`, and the 40 child runs of `bags_fb2` with their live objects.

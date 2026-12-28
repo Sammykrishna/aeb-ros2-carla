@@ -1,5 +1,7 @@
 """Where the controller first brakes for the child with today's objects, and with the true position instead."""
 import json
+from collections.abc import Callable
+from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -39,7 +41,8 @@ def objects_perfect(bag: dict) -> list[tuple[float, float, np.ndarray]]:
             for (t_s, m), lat in zip(bag["/ground_truth/gap"], lateral)]
 
 
-def first_brake_s(bag: dict, objects: list[tuple[float, float, np.ndarray]], crossing_limit_m: float) -> float | None:
+def first_brake_s(bag: dict, objects: list[tuple[float, float, np.ndarray]],
+                  crossing_of: Callable[[np.ndarray, float], tuple[float, float] | None]) -> float | None:
     tracker, tracks, sm = RangeTracker(stale_s=0.3), ObjectTracks(), AebStateMachine(PARAMS)
     odom, i, j, speed_mps, yaw_rate_rps = bag["/ego/odom"], 0, 0, 0.0, 0.0
     for now_s, _ in bag["/aeb/brake_cmd"]:
@@ -53,7 +56,7 @@ def first_brake_s(bag: dict, objects: list[tuple[float, float, np.ndarray]], cro
             if (lead_m := lead_range_m(pts_m, curvature_1pm=curvature_1pm)) is not None:
                 tracker.update(meas_s, lead_m)
         range_m, closing_mps, accel_mps2 = tracker.estimate(now_s) or (None, 0.0, 0.0)
-        crossing = crossing_range_m(tracks.estimates(now_s), speed_mps, max_range_m=crossing_limit_m)
+        crossing = crossing_of(tracks.estimates(now_s), speed_mps)
         if crossing and (range_m is None or crossing[0] < range_m):
             range_m, closing_mps, accel_mps2 = *crossing, 0.0
         if sm.step(now_s, speed_mps, range_m, closing_mps, float(np.clip(accel_mps2, 0.0, 10.0)))[1] > 0:
@@ -67,7 +70,8 @@ def one_run(scene_seed: tuple[str, int]) -> tuple[str, list[float]]:
     gt_s, gap_m = np.array([(t, m.data) for t, m in bag["/ground_truth/gap"]]).T
     recorded = json.loads((ROOT / f"regression_runs_fb2_ped/{scene}/{seed}.json").read_text())["first_brake_gap_m"]
     sources = {"today": objects_today(bag), "perfect": objects_perfect(bag)}
-    brakes_s = [first_brake_s(bag, sources[source], limit_m) for source, limit_m in CASES]
+    brakes_s = [first_brake_s(bag, sources[source], partial(crossing_range_m, near_range_m=limit_m, max_range_m=limit_m,
+                                                          far_lateral_sigmas=0.0)) for source, limit_m in CASES]
     return scene, [recorded] + [np.nan if t is None else float(np.interp(t, gt_s, gap_m)) for t in brakes_s]
 
 

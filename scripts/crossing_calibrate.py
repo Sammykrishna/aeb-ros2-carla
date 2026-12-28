@@ -36,7 +36,8 @@ def replay(run: dict, span_s: float, min_speed_mps: float, max_range_m: float = 
             tracks.update(run["objects"][i][1], run["objects"][i][2])
             i += 1
         est = tracks.estimates(now_s)
-        threat = crossing_range_m(est, speed_mps, min_lateral_speed_mps=min_speed_mps, max_range_m=max_range_m)
+        threat = crossing_range_m(est, speed_mps, min_lateral_speed_mps=min_speed_mps,
+                                  near_range_m=max_range_m, max_range_m=max_range_m)
         out.append((now_s, threat[0] if threat else float("nan"), est))
     return out
 

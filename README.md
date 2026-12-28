@@ -118,7 +118,7 @@ I added pedestrians, cut-ins, curves and weather, with a [plan](docs/coverage_pl
 |---|---|---|
 | Child crosses at 20 km/h | no impact | pass, 10 of 10 |
 | Child crosses at 30 and 40 km/h | no impact at 30, up to 25 km/h at 40 | pass, 20 of 20 clean at 30, worst impact 21 km/h at 40 |
-| Child crosses at 60 km/h | up to 45 km/h | pass, worst impact 24 km/h, though 8 of 10 runs touch |
+| Child crosses at 60 km/h | up to 45 km/h | pass, 13 of 20 avoided, worst impact 29.5 km/h |
 | Car at 50 km/h in fog or at night | no impact above 25 km/h | pass, 10 of 10 each. Without the LiDAR path: 0 and 8 of 10 |
 | Standing pedestrian beside the path, between parked cars, faster car merging, empty road in four weathers | never brakes | pass |
 | Car cuts in at 4 s to collision | at least 90% avoided | pass, 10 of 10 |
@@ -132,6 +132,8 @@ The bends went first, once the controller followed a predicted path instead of a
 ![Share of frames with the object per true gap for the camera box, the old fused object and the LiDAR clusters](docs/media/detector_recall.png)
 
 Two of its rules failed and I left them failed. My first version braked early on one braking lead run, because old LiDAR points moved with the car and not the target read as an object closing at 14 m/s. The fix was to take a cluster's position from the current frame only, which cost the child some per frame recall and fixed the run. The child still has a LiDAR point in only about half the frames at 20 to 25 m, so the offline recall rule of 0.9 fails, though the closed loop does not. And one parked car on a bend braked in 20 runs of that scene with the LiDAR path on, and one in 10 with it off, so the bend selection still fails about once in ten on fresh seeds. The simulator's LiDAR does not lose range in fog and rain, so these weather results are the best case. [coverage_report.md](docs/coverage_report.md) has the earlier run, from before these two changes.
+
+At 60 km/h the controller itself was the limit, because it ignored crossing objects beyond 30 m. It now looks to 40 m, but out there an object has to move sideways clearly and close at about the car's own speed, which keeps out parked cars and roadside barriers. That took the hits from 8 of 10 runs to 7 of 20. The first run of it also caught a false brake between parked cars that was older than the change, and new points are now matched to where an object should be and not to where it was last seen. Both changes missed one of my own stricter rules, and the runs that still hit are those in which the child returns too few LiDAR points ([crossing_limit.md](docs/crossing_limit.md)). A sharper camera sees the child 10 m further, but it was up to 4 ms over my delay limit, so it stays an option that is off by default ([camera_resolution.md](docs/camera_resolution.md)).
 
 The weather runs before the LiDAR path, on Epic quality and before the brake map refit, so the pattern and not the numbers counts: rain and low sun passed but saw the car later, night crashed in 2 of 10 runs, and in fog all 10 crashed. The empty road never produced a false brake ([weather_report.md](docs/weather_report.md)).
 
@@ -180,11 +182,12 @@ ros2 launch aeb_bringup aeb.launch.py scenario:=CCRs_50_flat seed:=0
 /usr/bin/python3 scripts/make_charts.py release_fix first_brakes brake_map ground_points path_selection
 ```
 
-The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 133 tests.
+The tests need no simulator and cover the controller, tracker, fusion geometry, scene geometry, regression statistics, the launch parameters and the controller's lifecycle. That is 142 tests.
 
 ```bash
 python -m pytest -q src/aeb_controller/test/test_state_machine.py src/aeb_controller/test/test_tracking.py \
-  src/aeb_fusion/test/test_geometry.py src/aeb_fusion/test/test_lidar_only.py src/aeb_bringup/test/test_aeb_lifecycle.py \
+  src/aeb_detector/test/test_views.py src/aeb_fusion/test/test_geometry.py src/aeb_fusion/test/test_lidar_only.py \
+  src/aeb_bringup/test/test_aeb_lifecycle.py \
   src/aeb_bringup/test/test_scenario_math.py src/aeb_bringup/test/test_regression_stats.py \
   src/aeb_bringup/test/test_scene_math.py src/aeb_common/test/test_qos.py
 ```
